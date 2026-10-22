@@ -1,0 +1,60 @@
+import {Conjugator,Result} from '@jirimracek/conjugate-esp';
+import type {Question} from './questions';
+export type Tense={id:string;name:string;zh:string;mood:'Indicativo'|'Subjuntivo'|'Imperativo'|'Impersonal';key:string;alternate?:string;level:number;rare?:boolean;topic:string;rule:string};
+export const TENSES:Tense[]=[
+{id:'pres',name:'Presente',zh:'现在时',mood:'Indicativo',key:'Presente',level:1,topic:'现在时',rule:'现在时先看人称，再检查词干变化和词尾；nosotros、vosotros 不一定与其他人称同样变音。'},
+{id:'indef',name:'Pretérito indefinido',zh:'简单过去时',mood:'Indicativo',key:'PreteritoIndefinido',level:2,topic:'过去时辨析',rule:'简单过去时叙述过去作为整体看待的完成事件。不规则词干和人称词尾都要核对。'},
+{id:'impf',name:'Pretérito imperfecto',zh:'过去未完成时',mood:'Indicativo',key:'PreteritoImperfecto',level:1,topic:'过去时辨析',rule:'过去未完成时常描述背景、状态和习惯；-aba / -ía 词尾注意人称与重音。'},
+{id:'future',name:'Futuro simple',zh:'简单将来时',mood:'Indicativo',key:'FuturoImperfecto',level:2,topic:'将来与条件',rule:'将来时通常用不定式加词尾；tener、venir、poder 等使用不规则将来词干。'},
+{id:'cond',name:'Condicional simple',zh:'简单条件式',mood:'Indicativo',key:'CondicionalSimple',level:2,topic:'将来与条件',rule:'条件式与将来时共用不规则词干，词尾为 -ía、-ías、-íamos 等；注意重音。'},
+{id:'perfect',name:'Pretérito perfecto compuesto',zh:'现在完成时',mood:'Indicativo',key:'PreteritoPerfecto',level:1,topic:'复合时态',rule:'haber 现在时 + 过去分词；助动词随人称变化，分词不随主语变化。'},
+{id:'plus',name:'Pluscuamperfecto',zh:'过去完成时',mood:'Indicativo',key:'PreteritoPluscuamperfecto',level:2,topic:'复合时态',rule:'haber 过去未完成时 + 过去分词，表示过去参照点之前已经完成的动作。'},
+{id:'anterior',name:'Pretérito anterior',zh:'先过去时〔罕用〕',mood:'Indicativo',key:'PreteritoAnterior',level:3,rare:true,topic:'复合时态',rule:'haber 简单过去时 + 分词，主要见于文学语体，表示紧接着另一个过去动作之前完成的动作。'},
+{id:'futperfect',name:'Futuro perfecto',zh:'将来完成时',mood:'Indicativo',key:'FuturoPerfecto',level:3,topic:'复合时态',rule:'haber 将来时 + 分词，表示将来某时之前已完成，也可表示对过去的推测。'},
+{id:'condperfect',name:'Condicional compuesto',zh:'复合条件式',mood:'Indicativo',key:'CondicionalCompuesto',level:3,topic:'将来与条件',rule:'haber 条件式 + 分词，常用于过去未实现的结果：habría + participio。'},
+{id:'subpres',name:'Presente de subjuntivo',zh:'现在虚拟式',mood:'Subjuntivo',key:'Presente',level:2,topic:'虚拟式用法',rule:'现在虚拟式常用于愿望、否定判断、目的或将来时间从句；先确定人称和虚拟式词干。'},
+{id:'subpast',name:'Imperfecto de subjuntivo',zh:'过去虚拟式〔-ra / -se〕',mood:'Subjuntivo',key:'PreteritoImperfectoRa',alternate:'PreteritoImperfectoSe',level:2,topic:'过去虚拟式',rule:'从简单过去时 ellos 的形式去掉 -ron，再加过去虚拟式词尾；-ra 和 -se 两组都接受，nosotros 有重音。'},
+{id:'subperfect',name:'Perfecto de subjuntivo',zh:'现在完成虚拟式',mood:'Subjuntivo',key:'PreteritoPerfecto',level:3,topic:'虚拟式用法',rule:'haya、hayas、hayamos 等 + 分词，表示与现在或将来有关、已完成的虚拟内容。'},
+{id:'subplus',name:'Pluscuamperfecto de subjuntivo',zh:'过去完成虚拟式',mood:'Subjuntivo',key:'PreteritoPluscuamperfectoRa',alternate:'PreteritoPluscuamperfectoSe',level:3,topic:'过去虚拟式',rule:'hubiera / hubiese 等 + 分词。两组均接受，用于过去未实现的假设等语境。'},
+{id:'subfuture',name:'Futuro de subjuntivo',zh:'将来虚拟式〔罕用〕',mood:'Subjuntivo',key:'FuturoImperfecto',level:3,rare:true,topic:'虚拟式用法',rule:'将来虚拟式主要见于法律或固定表达。一般日常训练优先掌握现在和过去虚拟式。'},
+{id:'subfutperfect',name:'Futuro perfecto de subjuntivo',zh:'将来完成虚拟式〔罕用〕',mood:'Subjuntivo',key:'FuturoPerfecto',level:3,rare:true,topic:'虚拟式用法',rule:'hubiere 等 + 分词，现主要见于法律、正式文本等罕用语境。'},
+{id:'imp-pos',name:'Imperativo afirmativo',zh:'肯定命令式',mood:'Imperativo',key:'Afirmativo',level:2,topic:'命令式',rule:'命令式没有 yo；tú、vosotros 与 usted、ustedes 的形式要区分。自复代词接在肯定命令后，必要时加重音。'},
+{id:'imp-neg',name:'Imperativo negativo',zh:'否定命令式',mood:'Imperativo',key:'Negativo',level:2,topic:'命令式',rule:'否定命令通常用 no + 现在虚拟式；代词放在变位动词之前，例如 no te vayas。'},
+{id:'inf',name:'Infinitivo',zh:'不定式',mood:'Impersonal',key:'Infinitivo',level:1,topic:'非人称形式',rule:'不定式通常以 -ar、-er、-ir 结尾，自复动词保留 -se。复合不定式为 haber + 过去分词。'},
+{id:'ger',name:'Gerundio',zh:'副动词',mood:'Impersonal',key:'Gerundio',level:1,topic:'非人称形式',rule:'副动词常以 -ando、-iendo 结尾，存在 leyendo、durmiendo 等变化；自复代词后置时注意重音。'},
+{id:'part',name:'Participio',zh:'过去分词',mood:'Impersonal',key:'Participio',level:1,topic:'非人称形式',rule:'规则分词常以 -ado、-ido 结尾；hecho、abierto、escrito 等不规则。部分动词有两个合法分词。'},
+{id:'inf-comp',name:'Infinitivo compuesto',zh:'复合不定式',mood:'Impersonal',key:'Participio',level:3,topic:'非人称形式',rule:'复合不定式 = haber + 分词，自复代词可以接在 haber 后，例如 haberse ido。'},
+{id:'ger-comp',name:'Gerundio compuesto',zh:'复合副动词',mood:'Impersonal',key:'Participio',level:3,topic:'非人称形式',rule:'复合副动词 = habiendo + 分词，自复代词可后接为 habiéndose。'}
+];
+export const PERSONS=['yo','tú','él / ella / usted','nosotros','vosotros','ellos / ellas / ustedes'];
+export const COMMON_VERBS=['hablar','comer','vivir','estudiar','trabajar','viajar','terminar','preparar','reservar','comprar','enviar','revisar','organizar','confirmar','tener','ser','estar','ir','hacer','poder','venir','decir','poner','salir','abrir','volver','escribir','ver','dar','saber','querer','sentir','preferir','dormir','pedir','seguir','conocer','conducir','traer','leer','oír','buscar','llegar','empezar','jugar','pagar','traducir','vestirse','sentirse','levantarse','irse','acostarse','despertarse','ducharse','reunirse'];
+const engine=new Conjugator('2010');engine.useHighlight(false);
+export const VERBS=engine.getVerbListSync();const verbSet=new Set(VERBS);const cache=new Map<string,Result[]>();
+function tables(verb:string,region:'castellano'|'formal'='castellano'){const key=verb+':'+region;if(cache.has(key))return cache.get(key)!;const r=engine.conjugateSync(verb,region);const value=typeof r==='string'?[]:r;if(cache.size>160)cache.delete(cache.keys().next().value!);cache.set(key,value);return value}
+const valid=(s:unknown):s is string=>typeof s==='string'&&s.trim()!==''&&s!=='-'&&!/[<>]/.test(s);
+export function formsFor(verb:string,tenseId:string,person:number):string[]{const t=TENSES.find(t=>t.id===tenseId);if(!t||!verbSet.has(verb)||person<0||person>5||!Number.isInteger(person))return [];if(t.mood==='Imperativo'&&person===0)return [];if(t.mood==='Impersonal'&&person!==0)return [];
+ const formal=t.mood==='Imperativo'&&(person===2||person===5),index=formal?(person===2?1:4):person;const results=tables(verb,formal?'formal':'castellano');const result:string[]=[];
+ for(const r of results){const conjugation=r.conjugation as unknown as Record<string,Record<string,string|string[]>>;for(const key of [t.key,t.alternate].filter(Boolean) as string[]){const value=conjugation[t.mood]?.[key];let form=Array.isArray(value)?value[index]:value;if(!valid(form))continue;if(t.id==='inf-comp'||t.id==='ger-comp'){const reflexive=verb.endsWith('se');form=(t.id==='inf-comp'?(reflexive?'haberse':'haber'):(reflexive?'habiéndose':'habiendo'))+' '+form}if(valid(form))result.push(form)}}
+ if(tenseId==='imp-pos'&&verb==='irse'&&person===4)result.push('iros');
+ return [...new Set(result)]}
+export function conjugationQuestion(verb:string,tenseId:string,person:number):Question|undefined{const t=TENSES.find(t=>t.id===tenseId),answers=formsFor(verb,tenseId,person);if(!t||!answers.length)return;const reflexive=verb.endsWith('se'),model=tables(verb)[0]?.info.model||'',regular=['hablar','temer','partir'].includes(model);const subject=t.mood==='Impersonal'?undefined:t.mood==='Imperativo'?(person===2?'usted':person===5?'ustedes':PERSONS[person]):PERSONS[person];const rule=t.rule+` 本题 ${verb}${subject?' · '+subject:''}：${answers.join(' / ')}。`;
+ const forms=Array.from({length:t.mood==='Impersonal'?1:6},(_,i)=>formsFor(verb,t.id,i)).flat();return {id:`c~${verb}~${t.id}~${person}`,kind:'conjugation',topic:t.topic,level:t.level===1?'A2–B1':t.level===2?'B1–B2':'B2+',prompt:verb,es:`${t.name}${subject?' · '+subject:''}`,answers,hint:t.rule,explanation:rule,rule,subject,forms,tense:t.id,person,lemma:verb,difficulty:t.level,skills:[`tense:${t.id}`,...(subject?[`person:${person}`]:[]),`pattern:${reflexive?'reflexive':regular?'regular':'irregular'}`]}}
+const ACTIONS=[['terminar','el trabajo','完成工作'],['preparar','la presentación','准备演示'],['reservar','el hotel','预订酒店'],['comprar','los billetes','购买车票'],['enviar','la invitación','发送邀请'],['revisar','el presupuesto','核对预算'],['organizar','la reunión','组织会议'],['confirmar','la fecha','确认日期'],['leer','el informe','阅读报告'],['escribir','el correo','写邮件'],['hacer','la reserva','办理预订'],['abrir','la puerta','打开门']];
+const ZH=['我','你','他','我们','你们','他们'];const ES=['yo','tú','él','nosotros','vosotros','ellos'];
+export const CONTEXT_TEMPLATES=['before','hope','cuando','unreal','yesterday','habit'];
+export function contextQuestion(template:string,action:number,person:number,variant:number,kind:'grammar'|'sentence'='grammar'):Question|undefined{if(!Number.isInteger(action)||!Number.isInteger(person)||!Number.isInteger(variant)||action<0||action>=ACTIONS.length||person<0||person>5||variant<0||variant>2||!CONTEXT_TEMPLATES.includes(template))return;const [verb,object,zh]=ACTIONS[action];let tense='',es='',prompt='',answers:string[]=[],suffix='',prefix='';
+ if(template==='before'){tense='plus';prefix=['Cuando llegué,','Antes de la reunión,','Cuando llamé,'][variant];es=`${prefix} ${ES[person]} ya ____ ${object}.`;prompt=`填入 ${verb}，强调更早已经完成。`;suffix=object;}
+ if(template==='hope'){if(person===0||person===3)return;tense='subpres';prefix=['Espero que','Deseo que','Es importante que'][variant];es=`${prefix} ${ES[person]} ____ ${object}.`;prompt=`填入 ${verb}，注意主句引出的语气。`;suffix=object;}
+ if(template==='cuando'){tense='subpres';prefix=['Te avisaré cuando','Lo sabré cuando','Estaremos listos cuando'][variant];es=`${prefix} ${ES[person]} ____ ${object}.`;prompt=`填入 ${verb}，从句动作将来才会发生。`;suffix=object;}
+ if(template==='unreal'){tense='subpast';const objects=['más tiempo','más dinero','vacaciones'];const result=formsFor('viajar','cond',person)[0];es=`Si ${ES[person]} ____ ${objects[variant]}, ${result} más.`;prompt='填入 tener，表示现在不真实的假设。';suffix=objects[variant];}
+ if(template==='yesterday'){tense='indef';prefix=['Ayer','La semana pasada','El lunes pasado'][variant];es=`${prefix}, ${ES[person]} ____ ${object}.`;prompt=`填入 ${verb}，叙述一次完成的行动。`;suffix=object;}
+ if(template==='habit'){tense='impf';prefix=['Antes,','De pequeño,','En aquella época,'][variant];if(variant===1&&person!==0)return;es=`${prefix} ${ES[person]} ____ ${object} todos los días.`;prompt=`填入 ${verb}，描述过去的习惯。`;suffix=object;}
+ const lemma=template==='unreal'?'tener':verb,base=conjugationQuestion(lemma,tense,person);if(!base)return;answers=base.answers;
+ if(kind==='sentence'){const p=ES[person],subject=ZH[person];if(template==='yesterday'){const time=['昨天','上周','上周一'][variant];prompt=`${time}，${subject}${zh}了。（用简单过去时）`;answers=base.answers.flatMap(f=>[`${prefix} ${f} ${object}.`,`${prefix} ${p} ${f} ${object}.`,`${p} ${f} ${object} ${prefix.toLowerCase()}.`])}
+ else if(template==='before'){const intro=['我到的时候','会议开始之前','我打电话的时候'][variant];prompt=`${intro}，${subject}已经${zh}了。（用过去完成时）`;answers=base.answers.flatMap(f=>[`${prefix} ${p} ya ${f} ${object}.`,`${prefix} ya ${f} ${object}.`])}
+ else if(template==='hope'){const intro=['我希望','我希望','重要的是'][variant];prompt=`${intro}${subject}${zh}。（用 ${prefix}）`;answers=base.answers.flatMap(f=>[`${prefix} ${p} ${f} ${object}.`,`${prefix} ${f} ${object}.`])}
+ else if(template==='unreal'){const objectZh=['更多时间','更多钱','假期'][variant],result=formsFor('viajar','cond',person)[0];prompt=`如果${subject}有${objectZh}，${subject}就会多旅行。（现在不真实的假设）`;answers=base.answers.flatMap(f=>[`Si ${p} ${f} ${suffix}, ${result} más.`,`Si ${f} ${suffix}, ${result} más.`])}
+ else return;
+ }
+ const rule=base.rule+(template==='hope'?'表达希望、愿望或评价，注意 que 后的虚拟式。':template==='cuando'?'将来尚未发生的 cuando 从句用现在虚拟式。':template==='unreal'?'si 从句用过去虚拟式，主句用条件式。':'');return {...base,id:`x~${template}~${action}~${person}~${variant}~${kind==='sentence'?'s':'g'}`,kind,prompt,es:kind==='grammar'?es:undefined,answers,rule,explanation:rule,hint:base.hint,forms:kind==='grammar'?base.forms:undefined,difficulty:3};}
+export function resolveGenerated(id:string):Question|undefined{if(id.length>150)return;const p=id.split('~');if(p[0]==='c'&&p.length===4&&/^\d$/.test(p[3]))return conjugationQuestion(p[1],p[2],Number(p[3]));if(p[0]==='x'&&p.length===6&&p.slice(2,5).every(s=>/^\d{1,2}$/.test(s))&&['s','g'].includes(p[5]))return contextQuestion(p[1],Number(p[2]),Number(p[3]),Number(p[4]),p[5]==='s'?'sentence':'grammar');}
