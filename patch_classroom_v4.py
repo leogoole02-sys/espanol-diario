@@ -22,8 +22,11 @@ def file_edit(path, func):
     path.write_text(changed,encoding='utf-8')
 
 def add_import(s, after, new):
-    if new in s: return s
-    return once(s, after, after+'\n'+new, 'import '+new)
+    # Insert only imports not already present; prior localized patches can reorder imports.
+    existing = set(s.splitlines())
+    missing = [line for line in new.splitlines() if line not in existing]
+    if not missing: return s
+    return once(s, 'package com.example.ui\n', 'package com.example.ui\n'+'\n'.join(missing)+'\n', 'package declaration')
 
 # Session archive: one project per capture, per-session metadata, source WAV up to 6 h,
 # independent optional debug WAV up to 2 h, and Stop & Export for only latest project.
