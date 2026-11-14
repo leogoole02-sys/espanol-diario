@@ -28,7 +28,9 @@ jobs:
       - name: 获取 LiveSub v1.3.0 官方原始源码
         run: git clone --depth 1 --branch v1.3.0 https://github.com/R-Dilipkumar/LiveSub-Offline-Translator.git upstream
       - name: 应用中文和导出功能补丁
-        run: python3 patch_livesub.py upstream
+        run: |
+          python3 patch_livesub.py upstream
+          python3 patch_classroom_v2.py upstream
       - name: 打包完整中文修改后源码
         run: zip -qr LiveSub-CN-full-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: 上传完整源码（不依赖编译是否成功）
@@ -45,7 +47,7 @@ jobs:
       - name: 发布可下载 APK
         uses: actions/upload-artifact@v4
         with:
-          name: LiveSub-CN-v1.3.0-apk
+          name: LiveSub-CN-v1.3.0-cn2-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
