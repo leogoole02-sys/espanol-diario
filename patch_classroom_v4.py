@@ -152,7 +152,7 @@ file_edit(vm,patch_viewmodel)
 # Pause / Continue / Stop / Stop & Export. Never suppress original subtitle feed.
 ui=base/'ui/MainScreen.kt'
 def patch_main(s):
-    s=add_import(s,'import androidx.compose.animation.fadeOut','import androidx.compose.animation.animateContentSize\nimport androidx.compose.animation.slideInHorizontally\nimport androidx.compose.animation.slideOutHorizontally\nimport androidx.compose.animation.expandVertically\nimport androidx.compose.animation.shrinkVertically')
+    s=add_import(s,'import androidx.compose.animation.AnimatedVisibility','import androidx.compose.animation.AnimatedContent\nimport androidx.compose.animation.fadeIn\nimport androidx.compose.animation.fadeOut\nimport androidx.compose.animation.togetherWith\nimport androidx.compose.animation.animateContentSize\nimport androidx.compose.animation.slideInHorizontally\nimport androidx.compose.animation.slideOutHorizontally\nimport androidx.compose.animation.expandVertically\nimport androidx.compose.animation.shrinkVertically')
     s=add_import(s,'import androidx.compose.foundation.background','import androidx.compose.foundation.border')
     s=add_import(s,'import androidx.compose.foundation.clickable','import androidx.compose.foundation.horizontalScroll\nimport androidx.compose.foundation.rememberScrollState')
     s=add_import(s,'import androidx.compose.material3.CardDefaults','import androidx.compose.material3.OutlinedButton\nimport androidx.compose.material3.OutlinedTextField\nimport androidx.compose.material3.FilterChip')
@@ -160,18 +160,21 @@ def patch_main(s):
     s=add_import(s,'import androidx.compose.ui.draw.clip','import androidx.compose.ui.draw.shadow')
     s=add_import(s,'import androidx.compose.runtime.remember','import androidx.compose.runtime.rememberCoroutineScope')
     s=add_import(s,'import androidx.compose.ui.platform.LocalContext','import androidx.activity.compose.rememberLauncherForActivityResult\nimport androidx.activity.result.contract.ActivityResultContracts\nimport com.example.lecture.LectureArchive\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext')
-    # visible page transition for tab changes; 320ms slide + fade.
-    s=once(s,'''transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },''', '''transitionSpec = {
+    # cn3 did not persist MainScreen changes; insert the slide/fade transition directly.
+    s=once(s, "            when (selectedTab) {\n                TAB_TRANSLATE -> TranslateTab(", """            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
                     (slideInHorizontally(initialOffsetX = { it / 5 }, animationSpec = tween(330)) + fadeIn(tween(260))) togetherWith
                         (slideOutHorizontally(targetOffsetX = { -it / 7 }, animationSpec = tween(220)) + fadeOut(tween(200)))
-                },''','visible slide transition')
+                },
+                label = "主页面滑动切换"
+            ) { currentTab ->
+                when (currentTab) {
+                TAB_TRANSLATE -> TranslateTab(""", 'visible slide transition')
+    s=once(s, "                else -> SettingsScreen(viewModel = viewModel, onOpenModels = { selectedTab = TAB_MODELS })\n            }", "                else -> SettingsScreen(viewModel = viewModel, onOpenModels = { selectedTab = TAB_MODELS })\n                }\n            }", 'close animated content')
     # Float nav: elevation, translucent shape, gap from all edges.
     old='''        bottomBar = {
-            NavigationBar(
-                modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).testTag("main_navigation_bar"),
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 4.dp
-            ) {'''
+            NavigationBar(modifier = Modifier.testTag("main_navigation_bar")) {'''
     new='''        bottomBar = {
             Box(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)) {
                 NavigationBar(
