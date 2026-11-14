@@ -1,0 +1,52 @@
+name: 编译 LiveSub 中文课堂版 APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: 取回中文补丁文件
+        uses: actions/checkout@v4
+      - name: 安装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 安装 Android SDK
+        uses: android-actions/setup-android@v3
+      - name: 安装原项目所需平台
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36.1' 'build-tools;36.1.0' 'platform-tools'
+      - name: 获取 LiveSub v1.3.0 官方原始源码
+        run: git clone --depth 1 --branch v1.3.0 https://github.com/R-Dilipkumar/LiveSub-Offline-Translator.git upstream
+      - name: 应用中文和导出功能补丁
+        run: python3 patch_livesub.py upstream
+      - name: 打包完整中文修改后源码
+        run: zip -qr LiveSub-CN-full-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
+      - name: 上传完整源码（不依赖编译是否成功）
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveSub-CN-full-source
+          path: LiveSub-CN-full-source.zip
+          retention-days: 14
+      - name: 构建安卓 APK
+        working-directory: upstream
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+      - name: 发布可下载 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveSub-CN-v1.3.0-apk
+          path: upstream/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
