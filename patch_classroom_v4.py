@@ -22,11 +22,10 @@ def file_edit(path, func):
     path.write_text(changed,encoding='utf-8')
 
 def add_import(s, after, new):
-    # Insert only imports not already present; prior localized patches can reorder imports.
     existing = set(s.splitlines())
     missing = [line for line in new.splitlines() if line not in existing]
     if not missing: return s
-    return once(s, 'package com.example.ui\n', 'package com.example.ui\n'+'\n'.join(missing)+'\n', 'package declaration')
+    return once(s, 'package com.example.ui\n', 'package com.example.ui\n' + '\n'.join(missing) + '\n', 'package declaration')
 
 # Session archive: one project per capture, per-session metadata, source WAV up to 6 h,
 # independent optional debug WAV up to 2 h, and Stop & Export for only latest project.
@@ -160,7 +159,7 @@ def patch_main(s):
     s=add_import(s,'import androidx.compose.ui.draw.clip','import androidx.compose.ui.draw.shadow')
     s=add_import(s,'import androidx.compose.runtime.remember','import androidx.compose.runtime.rememberCoroutineScope')
     s=add_import(s,'import androidx.compose.ui.platform.LocalContext','import androidx.activity.compose.rememberLauncherForActivityResult\nimport androidx.activity.result.contract.ActivityResultContracts\nimport com.example.lecture.LectureArchive\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext')
-    # cn3 did not persist MainScreen changes; insert the slide/fade transition directly.
+    # cn3 previously modified a local variable but did not save it; insert real animation now.
     s=once(s, "            when (selectedTab) {\n                TAB_TRANSLATE -> TranslateTab(", """            AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
