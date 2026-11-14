@@ -23,8 +23,8 @@ jobs:
       - name: 安装原项目所需平台
         run: |
           echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install 'platforms;android-36.1' 'build-tools;36.1.0' 'platform-tools'
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36.1' 'build-tools;36.1.0' 'platform-tools'
       - name: 获取 LiveSub v1.3.0 官方原始源码
         run: git clone --depth 1 --branch v1.3.0 https://github.com/R-Dilipkumar/LiveSub-Offline-Translator.git upstream
       - name: 应用中文和导出功能补丁
