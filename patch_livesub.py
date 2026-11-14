@@ -274,7 +274,6 @@ def patch_project(path: Path):
        'import androidx.compose.runtime.rememberCoroutineScope\n'
        'import androidx.activity.compose.rememberLauncherForActivityResult\n'
        'import androidx.activity.result.contract.ActivityResultContracts\n'
-       'import android.widget.Toast\n'
        'import com.example.lecture.LectureArchive\n'
        'import kotlinx.coroutines.Dispatchers\n'
        'import kotlinx.coroutines.launch\n'
