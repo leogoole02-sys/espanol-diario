@@ -1,4 +1,4 @@
-name: 编译 LiveSub 中文课堂版 cn4 APK
+name: 编译 Tralive 2.0 APK
 
 on:
   workflow_dispatch:
@@ -33,12 +33,13 @@ jobs:
           python3 patch_classroom_v2.py upstream
           python3 patch_hyperlight_style.py upstream
           python3 patch_classroom_v4.py upstream
+          python3 patch_tralive_2.py upstream
       - name: 打包完整中文修改后源码
         run: zip -qr LiveSub-CN-full-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: 上传完整源码（不依赖编译是否成功）
         uses: actions/upload-artifact@v4
         with:
-          name: LiveSub-CN-full-source
+          name: Tralive-v2.0-source
           path: LiveSub-CN-full-source.zip
           retention-days: 14
       - name: 构建安卓 APK
@@ -49,7 +50,7 @@ jobs:
       - name: 发布可下载 APK
         uses: actions/upload-artifact@v4
         with:
-          name: LiveSub-CN-v1.3.0-cn4-apk
+          name: Tralive-v2.0-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
