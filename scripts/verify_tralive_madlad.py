@@ -9,6 +9,7 @@ import time
 import numpy as np
 import onnxruntime as ort
 import sentencepiece as spm
+from tokenizers import Tokenizer
 
 
 def find_asset(root, filename, folder=None):
@@ -90,9 +91,19 @@ class Madlad:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pack", type=Path)
+    parser.add_argument("--tokenizer-json", type=Path)
     args = parser.parse_args()
     started = time.perf_counter()
     engine = Madlad(args.pack)
+    if args.tokenizer_json:
+        portable = Tokenizer.from_file(str(args.tokenizer_json))
+        for example in ("La clase empieza a las cuatro de la tarde.", "El turismo de negocios incluye ferias y congresos.", "¿Qué significa ‘exposición’?", "Señor, ¿qué ocurrió en el congreso?"):
+            prompt = "<2zh> " + example
+            native_tokens = engine.tokenizer.encode(prompt)
+            portable_tokens = portable.encode(prompt, add_special_tokens=False).ids
+            if portable_tokens != native_tokens:
+                raise ValueError(f"Tokenizer parity mismatch for {prompt!r}: {native_tokens} != {portable_tokens}")
+        print("Portable MADLAD tokenizer matches the SentencePiece pack on four Spanish inputs", flush=True)
     print(f"Loaded exact MADLAD pack in {time.perf_counter() - started:.2f} s", flush=True)
     for text in ("La clase empieza a las cuatro de la tarde.", "El turismo de negocios incluye ferias y congresos."):
         started = time.perf_counter()
