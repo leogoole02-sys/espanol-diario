@@ -64,6 +64,23 @@ jobs:
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: 生成可与旧版并存的 Tralive 安装包
+        working-directory: upstream
+        run: |
+          sed -i 's/applicationId = "app.livesub.cn"/applicationId = "app.tralive.bundled"/' app/build.gradle.kts
+          sed -i 's#<string name="app_name">Tralive</string>#<string name="app_name">Tralive 内置版</string>#' app/src/main/res/values/strings.xml
+          grep -F 'applicationId = "app.tralive.bundled"' app/build.gradle.kts
+          grep -F '<string name="app_name">Tralive 内置版</string>' app/src/main/res/values/strings.xml
+          ./gradlew --no-daemon :app:assembleDebug
+          mkdir -p ../coexist-apk
+          cp app/build/outputs/apk/debug/*.apk ../coexist-apk/Tralive-2.0-bundled-coexist.apk
+      - name: 上传不覆盖旧版的 Tralive 安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-v2.0-bundled-coexist-apk
+          path: coexist-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: 运行单元测试
         if: success()
         continue-on-error: true
