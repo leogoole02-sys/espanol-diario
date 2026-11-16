@@ -35,6 +35,7 @@ jobs:
           python3 patch_tralive_2.py upstream
           python3 patch_tralive_bundled_models.py upstream
           python3 patch_tralive_dual_asr.py upstream
+          python3 patch_tralive_dual_verify.py upstream
       - name: Download validated Spanish ASR models
         run: |
           set -euo pipefail
