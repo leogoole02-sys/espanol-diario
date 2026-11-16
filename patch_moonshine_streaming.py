@@ -19,8 +19,7 @@ edit("gradle/libs.versions.toml",'sherpaOnnx = "8.6.10"','sherpaOnnx = "8.6.10"\
 edit("gradle/libs.versions.toml",
  'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }',
  'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }\nmoonshine-voice = { group = "ai.moonshine", name = "moonshine-voice", version.ref = "moonshineVoice" }')
-edit("app/build.gradle.kts","  implementation(libs.sherpa.onnx)",
-     "  implementation(\"com.bihe0832.android:lib-onnx:8.5.4\")\n  implementation(libs.sherpa.onnx)\n  implementation(libs.moonshine.voice)")
+# Moonshine's AAR is repackaged below before being added to the app.
 p="app/src/main/java/com/example/data/SettingsRepository.kt"
 edit(p,'    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review',
        '    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review\n    val isMoonshineStreamingCompareEnabled: Boolean = false,')
@@ -93,58 +92,66 @@ s=s[:idx]+'''            item(key = "moonshine_streaming_es") {
             }
 '''+s[idx:]
 file.write_text(s,encoding="utf-8")
-# The direct dependency gives the Sherpa runtime priority over Moonshine's
-# bundled copy. Fail the build if Gradle selects a different runtime.
+# Keep Sherpa's ONNX Runtime as the only dependency providing that SONAME.
+# Preserve Moonshine's manifest, classes, and JNI entry points in a local AAR.
 edit("app/build.gradle.kts", 'plugins {',
-     'import java.io.InputStream\nimport java.security.MessageDigest\nimport java.util.zip.ZipFile\n\nplugins {')
-edit("app/build.gradle.kts","      useLegacyPackaging = true",
-     "      useLegacyPackaging = true\n      pickFirsts.add(\"**/libonnxruntime.so\")")
+     'import java.util.zip.ZipEntry\nimport java.util.zip.ZipFile\nimport java.util.zip.ZipOutputStream\n\nplugins {')
 build_file = root / "app/build.gradle.kts"
-native_check = r'''
+moonshine_runtime = r'''
 
-val sherpaOrtArchive by configurations.creating {
+abstract class PrepareTraliveMoonshineAar : DefaultTask() {
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract val originalAar: RegularFileProperty
+
+  @get:OutputFile
+  abstract val preparedAar: RegularFileProperty
+
+  @TaskAction
+  fun prepare() {
+    val target = preparedAar.get().asFile
+    target.parentFile.mkdirs()
+    val removed = mutableSetOf<String>()
+    ZipFile(originalAar.get().asFile).use { input ->
+      ZipOutputStream(target.outputStream().buffered()).use { output ->
+        for (entry in input.entries()) {
+          if (entry.name.startsWith("jni/") && entry.name.endsWith("/libonnxruntime.so")) {
+            removed.add(entry.name)
+            continue
+          }
+          output.putNextEntry(ZipEntry(entry.name))
+          if (!entry.isDirectory) input.getInputStream(entry).use { it.copyTo(output) }
+          output.closeEntry()
+        }
+      }
+    }
+    check("jni/arm64-v8a/libonnxruntime.so" in removed) {
+      "The Moonshine Android AAR packaging changed"
+    }
+    logger.lifecycle("Removed Moonshine's duplicate ONNX Runtime: ${removed.sorted().joinToString()}")
+  }
+}
+
+val traliveMoonshineOriginal by configurations.creating {
   isCanBeConsumed = false
   isCanBeResolved = true
   isTransitive = false
 }
-
+val prepareTraliveMoonshineAar by tasks.registering(PrepareTraliveMoonshineAar::class) {
+  originalAar.set(layout.file(traliveMoonshineOriginal.elements.map { it.single().asFile }))
+  preparedAar.set(layout.buildDirectory.file("generated/tralive/moonshine-voice-0.1.6.aar"))
+}
 dependencies {
-  sherpaOrtArchive("com.bihe0832.android:lib-onnx:8.5.4@aar")
-}
-
-fun ortDigest(stream: InputStream): ByteArray = stream.use { input ->
-  val digest = MessageDigest.getInstance("SHA-256")
-  val buffer = ByteArray(64 * 1024)
-  var size = input.read(buffer)
-  while (size >= 0) {
-    digest.update(buffer, 0, size)
-    size = input.read(buffer)
-  }
-  digest.digest()
-}
-
-tasks.matching { it.name == "mergeDebugNativeLibs" || it.name == "mergeReleaseNativeLibs" }.configureEach {
-  val archive = sherpaOrtArchive
-  inputs.files(archive).withPropertyName("expectedSherpaOrtAar")
-  doLast {
-    val libraries = outputs.files.asFileTree.matching { include("**/libonnxruntime.so") }.files
-    check(libraries.any { it.parentFile.name == "arm64-v8a" }) { "ARM64 ONNX Runtime is missing" }
-    ZipFile(archive.singleFile).use { aar ->
-      for (library in libraries) {
-        val abi = library.parentFile.name
-        val expected = checkNotNull(aar.getEntry("jni/$abi/libonnxruntime.so")) {
-          "Sherpa ONNX Runtime has no $abi library"
-        }
-        check(ortDigest(library.inputStream()).contentEquals(ortDigest(aar.getInputStream(expected)))) {
-          "Gradle selected a different ONNX Runtime for $abi; expected Sherpa lib-onnx 8.5.4"
-        }
-        logger.lifecycle("Verified Sherpa ONNX Runtime for $abi")
-      }
-    }
-  }
+  traliveMoonshineOriginal("ai.moonshine:moonshine-voice:0.1.6@aar")
+  implementation(files(prepareTraliveMoonshineAar.flatMap { it.preparedAar }).builtBy(prepareTraliveMoonshineAar))
+  // Runtime dependencies declared by Moonshine Voice 0.1.6's Android library.
+  implementation("androidx.appcompat:appcompat:1.6.1")
+  implementation("com.google.android.material:material:1.10.0")
+  implementation("com.squareup.okhttp3:okhttp:4.12.0")
+  implementation("androidx.work:work-runtime:2.9.1")
 }
 '''
-build_file.write_text(build_file.read_text(encoding="utf-8") + native_check, encoding="utf-8")
+build_file.write_text(build_file.read_text(encoding="utf-8") + moonshine_runtime, encoding="utf-8")
 edit("app/src/main/java/com/example/asr/SpeechRecognizerEngine.kt",
      '                val error = "Failed to initialize ASR engine: ${t.localizedMessage}"',
      '''                val detail = t.cause?.message ?: t.message.orEmpty()
@@ -152,9 +159,100 @@ edit("app/src/main/java/com/example/asr/SpeechRecognizerEngine.kt",
                     "离线识别组件加载失败（${t.javaClass.simpleName}）：$detail"
                 else
                     "无法初始化语音识别（${t.javaClass.simpleName}）：$detail"''')
+# Portable backups use the native model directory and the system file picker.
+backup_source = root / "app/src/main/java/com/example/asr/SpeechModelBackup.kt"
+backup_source.write_text((Path(__file__).resolve().parent / "patch_files" / "SpeechModelBackup.kt").read_text(encoding="utf-8"), encoding="utf-8")
+backup_test = root / "app/src/test/java/com/example/SpeechModelBackupTest.kt"
+backup_test.write_text((Path(__file__).resolve().parent / "patch_files" / "SpeechModelBackupTest.kt").read_text(encoding="utf-8"), encoding="utf-8")
+manager = "app/src/main/java/com/example/asr/ModelManager.kt"
+edit(manager, "import android.content.Context", "import android.content.Context\nimport kotlinx.coroutines.sync.Mutex\nimport kotlinx.coroutines.sync.withLock")
+edit(manager, '    private val _activeDownloadId = MutableStateFlow<String?>(null)', '''    private val portableFileLock = Mutex()
+    private var workingOnBackup = false
+    private val _activeDownloadId = MutableStateFlow<String?>(null)
+
+    internal suspend fun <T> withPortableModelOperation(work: suspend () -> T): T = withContext(Dispatchers.IO) {
+        portableFileLock.withLock {
+            synchronized(this@ModelManager) {
+                check(_activeDownloadId.value == null) { "请等待当前模型下载完成" }
+                workingOnBackup = true
+            }
+            try {
+                work()
+            } finally {
+                synchronized(this@ModelManager) { workingOnBackup = false }
+            }
+        }
+    }''')
+edit(manager, '            if (_activeDownloadId.value != null) {',
+     '            if (workingOnBackup || _activeDownloadId.value != null) {')
+edit(manager, '''    suspend fun deleteModel(model: AsrModelConfig = _selectedModel.value): Boolean = withContext(Dispatchers.IO) {
+        migrateLegacyFlatInstall()''', '''    suspend fun deleteModel(model: AsrModelConfig = _selectedModel.value): Boolean = withContext(Dispatchers.IO) {
+        portableFileLock.withLock { deleteModelFiles(model) }
+    }
+
+    private suspend fun deleteModelFiles(model: AsrModelConfig): Boolean {
+        migrateLegacyFlatInstall()''')
+edit(manager, '''        checkCurrentModelStatus()
+        success
+    }''', '''        checkCurrentModelStatus()
+        return success
+    }''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     'import androidx.compose.foundation.BorderStroke',
+     '''import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import com.example.asr.SpeechModelBackup
+import kotlinx.coroutines.CancellationException''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt", '    var tab by rememberSaveable { mutableIntStateOf(0) }',
+     '''    val backup = remember(context, viewModel) {
+        SpeechModelBackup(viewModel.modelManager, context.applicationContext.contentResolver)
+    }
+    val backupScope = rememberCoroutineScope()
+    var backupMessage by rememberSaveable { mutableStateOf("") }
+    var backupBusy by remember { mutableStateOf(false) }
+
+    fun transfer(work: suspend () -> String) {
+        if (backupBusy || isCapturing || activeDownloadId != null) return
+        backupBusy = true
+        backupMessage = "正在处理模型文件…"
+        backupScope.launch {
+            try {
+                backupMessage = work()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                backupMessage = "操作失败：${e.localizedMessage.orEmpty()}"
+            } finally {
+                backupBusy = false
+            }
+        }
+    }
+
+    val exportModels = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) transfer { "已备份 ${backup.export(uri)} 个语音模型" }
+    }
+    val importModels = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) transfer { "已恢复 ${backup.restore(uri)} 个语音模型，已安装模型已保留" }
+    }
+
+    var tab by rememberSaveable { mutableIntStateOf(0) }''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt", '        item(key = "tabs") {',
+     '''        item(key = "speech_backup") {
+            val canTransfer = !backupBusy && !isCapturing && activeDownloadId == null
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = canTransfer && readyIds.isNotEmpty(),
+                    onClick = { exportModels.launch("Tralive-Speech-Models.zip") }) { Text("备份语音模型") }
+                OutlinedButton(enabled = canTransfer,
+                    onClick = { importModels.launch(arrayOf("application/zip", "application/octet-stream")) }) { Text("恢复模型") }
+            }
+            if (backupMessage.isNotBlank()) Text(backupMessage, style = MaterialTheme.typography.bodySmall)
+        }
+        item(key = "tabs") {''')
+
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31002')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.1-streaming"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31003')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.2-streaming"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive 流式实验版</string>')
