@@ -16,7 +16,7 @@ def records(path):
         with path.open(encoding="utf-8", newline="") as stream:
             yield csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
         return
-    with tarfile.open(path, "r|bz2") as archive:
+    with tarfile.open(path, "r:bz2") as archive:
         for entry in archive:
             if entry.isfile() and Path(entry.name).suffix == ".csv":
                 with io.TextIOWrapper(archive.extractfile(entry), encoding="utf-8", newline="") as stream:
