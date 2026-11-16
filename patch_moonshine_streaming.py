@@ -349,8 +349,8 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
             if (tab == 2) item(key = "local_translation_resources") {''')
 
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.madlad"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32002')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.1-madlad"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32003')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.2-madlad"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive MADLAD 实验版</string>')
