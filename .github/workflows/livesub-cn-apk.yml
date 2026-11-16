@@ -1,9 +1,9 @@
-name: Build Tralive v3 classroom diagnostics APK
+name: Build Tralive v3.1 shared-PCM Moonshine streaming APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [tralive-v3-classroom-diagnostics]
+    branches: [tralive-v3-moonshine-streaming-probe]
 
 permissions:
   contents: read
@@ -37,12 +37,13 @@ jobs:
           python3 patch_tralive_dual_asr.py upstream
           python3 patch_tralive_light_audio.py upstream
           python3 patch_tralive_audio_diagnostics.py upstream
+          python3 patch_moonshine_streaming.py upstream
       - name: Package complete modified source
         run: zip -qr Tralive-dual-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: Publish source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v3-diagnostics-source
+          name: Tralive-v3.1-streaming-source
           path: Tralive-dual-source.zip
           retention-days: 14
       - name: Build APK
@@ -53,7 +54,7 @@ jobs:
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v3-diagnostics-apk
+          name: Tralive-v3.1-streaming-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
