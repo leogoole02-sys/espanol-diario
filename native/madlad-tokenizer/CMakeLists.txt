@@ -10,5 +10,5 @@ add_subdirectory("${SENTENCEPIECE_SRC}" sentencepiece EXCLUDE_FROM_ALL)
 
 add_library(tralive_sentencepiece SHARED Tokenizer.cpp)
 target_include_directories(tralive_sentencepiece PRIVATE "${SENTENCEPIECE_SRC}/src")
-target_link_libraries(tralive_sentencepiece PRIVATE sentencepiece-static)
+target_link_libraries(tralive_sentencepiece PRIVATE sentencepiece-static log android)
 target_link_options(tralive_sentencepiece PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
