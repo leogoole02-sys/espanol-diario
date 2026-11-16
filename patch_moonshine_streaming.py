@@ -20,7 +20,7 @@ edit("gradle/libs.versions.toml",
  'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }',
  'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }\nmoonshine-voice = { group = "ai.moonshine", name = "moonshine-voice", version.ref = "moonshineVoice" }')
 edit("app/build.gradle.kts","  implementation(libs.sherpa.onnx)",
-     "  implementation(libs.sherpa.onnx)\n  implementation(libs.moonshine.voice)")
+     "  implementation(\"com.bihe0832.android:lib-onnx:8.5.4\")\n  implementation(libs.sherpa.onnx)\n  implementation(libs.moonshine.voice)")
 p="app/src/main/java/com/example/data/SettingsRepository.kt"
 edit(p,'    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review',
        '    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review\n    val isMoonshineStreamingCompareEnabled: Boolean = false,')
@@ -93,13 +93,68 @@ s=s[:idx]+'''            item(key = "moonshine_streaming_es") {
             }
 '''+s[idx:]
 file.write_text(s,encoding="utf-8")
-# Two AARs ship libonnxruntime.so; use one copy for the experimental build.
-# Confirm native ABI compatibility on device before treating both engines as stable.
+# The direct dependency gives the Sherpa runtime priority over Moonshine's
+# bundled copy. Fail the build if Gradle selects a different runtime.
+edit("app/build.gradle.kts", 'plugins {',
+     'import java.io.InputStream\nimport java.security.MessageDigest\nimport java.util.zip.ZipFile\n\nplugins {')
 edit("app/build.gradle.kts","      useLegacyPackaging = true",
      "      useLegacyPackaging = true\n      pickFirsts.add(\"**/libonnxruntime.so\")")
+build_file = root / "app/build.gradle.kts"
+native_check = r'''
+
+val sherpaOrtArchive by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+  isTransitive = false
+}
+
+dependencies {
+  sherpaOrtArchive("com.bihe0832.android:lib-onnx:8.5.4@aar")
+}
+
+fun ortDigest(stream: InputStream): ByteArray = stream.use { input ->
+  val digest = MessageDigest.getInstance("SHA-256")
+  val buffer = ByteArray(64 * 1024)
+  var size = input.read(buffer)
+  while (size >= 0) {
+    digest.update(buffer, 0, size)
+    size = input.read(buffer)
+  }
+  digest.digest()
+}
+
+tasks.matching { it.name == "mergeDebugNativeLibs" || it.name == "mergeReleaseNativeLibs" }.configureEach {
+  val archive = sherpaOrtArchive
+  inputs.files(archive).withPropertyName("expectedSherpaOrtAar")
+  doLast {
+    val libraries = outputs.files.asFileTree.matching { include("**/libonnxruntime.so") }.files
+    check(libraries.any { it.parentFile.name == "arm64-v8a" }) { "ARM64 ONNX Runtime is missing" }
+    ZipFile(archive.singleFile).use { aar ->
+      for (library in libraries) {
+        val abi = library.parentFile.name
+        val expected = checkNotNull(aar.getEntry("jni/$abi/libonnxruntime.so")) {
+          "Sherpa ONNX Runtime has no $abi library"
+        }
+        check(ortDigest(library.inputStream()).contentEquals(ortDigest(aar.getInputStream(expected)))) {
+          "Gradle selected a different ONNX Runtime for $abi; expected Sherpa lib-onnx 8.5.4"
+        }
+        logger.lifecycle("Verified Sherpa ONNX Runtime for $abi")
+      }
+    }
+  }
+}
+'''
+build_file.write_text(build_file.read_text(encoding="utf-8") + native_check, encoding="utf-8")
+edit("app/src/main/java/com/example/asr/SpeechRecognizerEngine.kt",
+     '                val error = "Failed to initialize ASR engine: ${t.localizedMessage}"',
+     '''                val detail = t.cause?.message ?: t.message.orEmpty()
+                val error = if (t is LinkageError)
+                    "离线识别组件加载失败（${t.javaClass.simpleName}）：$detail"
+                else
+                    "无法初始化语音识别（${t.javaClass.simpleName}）：$detail"''')
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31001')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1-streaming"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31002')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.1-streaming"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive 流式实验版</string>')
