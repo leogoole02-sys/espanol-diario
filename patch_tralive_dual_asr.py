@@ -410,7 +410,7 @@ verified_replace(SRC+"service/AudioCaptureService.kt",
             // result: Moonshine and Kroko do not necessarily segment speech identically.
             fun sameSpanishPhrase(a: String, b: String): Boolean {
                 val stopwords = setOf("que", "con", "por", "para", "una", "uno", "los", "las", "del", "como", "pero", "porque", "está", "este", "esta", "eso", "muy")
-                fun words(s: String): Set<String> = Regex("[\\p{L}\\p{N}]+")
+                fun words(s: String): Set<String> = Regex("[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]+")
                     .findAll(s.lowercase(java.util.Locale.ROOT))
                     .map { it.value }.filter { it.length >= 3 && it !in stopwords }.toSet()
                 val x = words(a)
