@@ -86,20 +86,52 @@ jobs:
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Assemble instrumented test APK
+        working-directory: upstream
+        run: ./gradlew --no-daemon :app:assembleDebugAndroidTest
+      - name: Publish native test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-native-test-apk
+          path: upstream/app/build/outputs/apk/androidTest/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  native-smoke:
+    name: Check native ASR in Android
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tralive-v3.2-madlad-experimental-apk
+          path: app
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tralive-native-test-apk
+          path: instrumented
       - name: Enable KVM for Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Smoke-test native ASR on Android
-        timeout-minutes: 14
+      - name: Write the APK smoke test entry point
+        run: |
+          cat > "$RUNNER_TEMP/tralive-native.sh" <<'BASH'
+          set -euo pipefail
+          adb install app/*.apk
+          adb install instrumented/*.apk
+          adb shell am instrument -w -e class com.example.NativeRecognizerLoadTest app.tralive.madlad.test/androidx.test.runner.AndroidJUnitRunner | tee smoke-result.txt
+          grep -F 'OK (1 test)' smoke-result.txt
+          BASH
+      - name: Smoke-test native libraries on the installed APK
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: google_apis
+          api-level: 30
+          target: aosp_atd
           arch: x86_64
           disk-size: 2048M
           emulator-boot-timeout: 300
           disable-animations: true
-          script: cd upstream && ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.NativeRecognizerLoadTest
-
+          script: bash "$RUNNER_TEMP/tralive-native.sh"
