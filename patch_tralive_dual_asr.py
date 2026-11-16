@@ -452,3 +452,14 @@ verified_replace("app/src/test/java/com/example/AccuracyModeTest.kt",
     'languageHelp(japanese, streaming).text.contains("can\'t be locked")',
     'languageHelp(japanese, streaming).text.contains("仍可能误判")')
 print("Dual ASR validation: safe alignment, test isolation, localized assertions")
+
+
+# The upstream catalog still lists several languages in English ("and 15 more").
+# The Chinese UI must recognize both Chinese and English incompleteness hints.
+verified_replace(SRC+"ui/ModelHelp.kt",
+    'if (languages.any { it.contains("更多") || it.contains("语言") }) return null',
+    'if (languages.any { it.contains("更多") || it.contains("语言") || it.contains("more", ignoreCase = true) || it.contains("languages", ignoreCase = true) }) return null')
+verified_replace("app/src/test/java/com/example/ExampleRobolectricTest.kt",
+    'assertEquals("Tralive", appName)',
+    'assertEquals("Tralive 双模型版", appName)')
+print("Repaired partial multilingual-model catalog detection and dual app-name test")
