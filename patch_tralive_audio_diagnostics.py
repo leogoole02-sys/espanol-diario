@@ -40,7 +40,7 @@ replace(archive,
                 )
                 val model = primaryModel.replace(Regex("[^a-zA-Z0-9_-]"), "_")
                 file.appendText(
-                    "\${System.currentTimeMillis()},$audioCursorMs,$rawDbfs,$processedDbfs,$backlogMs,$lastDecodeMs,$droppedChunks,$model,$secondaryActive\n",
+                    "${System.currentTimeMillis()},$audioCursorMs,$rawDbfs,$processedDbfs,$backlogMs,$lastDecodeMs,$droppedChunks,$model,$secondaryActive\n",
                     Charsets.UTF_8
                 )
             } catch (e: Exception) { Log.w(TAG, "Audio diagnostics write failed", e) }
@@ -210,7 +210,7 @@ replace(ui,
  '''            Text("实际收音：$captureInfo · 丢音频块：$dropped",''',
  '''            val bufferedMs by com.example.service.AudioCaptureService.asrBacklogMs.collectAsStateWithLifecycle()
             val decodeMs by com.example.service.AudioCaptureService.lastDecodeMs.collectAsStateWithLifecycle()
-            Text("实际收音：$captureInfo · 丢音频块：$dropped · 排队：\${bufferedMs}ms · 最近解码：\${decodeMs}ms",''')
+            Text("实际收音：$captureInfo · 丢音频块：$dropped · 排队：${bufferedMs}ms · 最近解码：${decodeMs}ms",''')
 replace(ui,
  '''title = "保留识别器输入音频（最多2小时）"''',
  '''title = "保留识别器输入音频（最多4小时）"''')
