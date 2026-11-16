@@ -223,4 +223,16 @@ replace(ui,
 
             ChoiceSetting(
                 title = "背景降噪",''')
+# Give this diagnostic build its own app identity. CI debug signing keys can change;
+# co-installation avoids overwriting and losing classroom data from Tralive Lite.
+replace('app/build.gradle.kts', 'applicationId = "app.tralive.audio"',
+        'applicationId = "app.tralive.diag"')
+replace('app/build.gradle.kts', 'versionCode = 20011', 'versionCode = 30001')
+replace('app/build.gradle.kts', 'versionName = "2.0"', 'versionName = "3.0-diagnostics"')
+replace('app/src/main/res/values/strings.xml',
+        '<string name="app_name">Tralive 轻量版</string>',
+        '<string name="app_name">Tralive v3 诊断版</string>')
+replace('app/src/test/java/com/example/ExampleRobolectricTest.kt',
+        'assertEquals("Tralive 轻量版", appName)',
+        'assertEquals("Tralive v3 诊断版", appName)')
 print('Tralive v3 audio diagnosis: timestamped ASR events, audio backlog, decode durations, four-hour paired recordings')
