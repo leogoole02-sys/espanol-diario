@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Wire Moonshine Spanish Streaming as an opt-in shared-PCM comparison ASR."""
+from pathlib import Path
+import sys
+
+root=Path(sys.argv[1] if len(sys.argv)>1 else "upstream")
+
+def edit(path,old,new,count=1):
+    p=root/path
+    s=p.read_text(encoding="utf-8")
+    assert s.count(old)==count, (path,old[:70],s.count(old))
+    p.write_text(s.replace(old,new,count),encoding="utf-8")
+
+src=root/"app/src/main/java/com/example/asr/MoonshineStreamingProbe.kt"
+assert not src.exists()
+src.write_text((Path(__file__).resolve().parent/"patch_files"/"MoonshineStreamingProbe.kt").read_text(encoding="utf-8"),encoding="utf-8")
+
+edit("gradle/libs.versions.toml",'sherpaOnnx = "8.6.10"','sherpaOnnx = "8.6.10"\nmoonshineVoice = "0.1.6"')
+edit("gradle/libs.versions.toml",
+ 'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }',
+ 'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }\nmoonshine-voice = { group = "ai.moonshine", name = "moonshine-voice", version.ref = "moonshineVoice" }')
+edit("app/build.gradle.kts","  implementation(libs.sherpa.onnx)",
+     "  implementation(libs.sherpa.onnx)\n  implementation(libs.moonshine.voice)")
+p="app/src/main/java/com/example/data/SettingsRepository.kt"
+edit(p,'    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review',
+       '    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review\n    val isMoonshineStreamingCompareEnabled: Boolean = false')
+edit(p,'        val KEY_DUAL_SPANISH = booleanPreferencesKey("pref_dual_es_asr")',
+       '        val KEY_DUAL_SPANISH = booleanPreferencesKey("pref_dual_es_asr")\n        val KEY_MOONSHINE_COMPARE = booleanPreferencesKey("pref_moonshine_stream_compare")')
+edit(p,'            isDualSpanishEnabled = preferences[PreferencesKeys.KEY_DUAL_SPANISH] ?: d.isDualSpanishEnabled,',
+       '            isDualSpanishEnabled = preferences[PreferencesKeys.KEY_DUAL_SPANISH] ?: d.isDualSpanishEnabled,\n            isMoonshineStreamingCompareEnabled = preferences[PreferencesKeys.KEY_MOONSHINE_COMPARE] ?: d.isMoonshineStreamingCompareEnabled,')
+edit(p,"    suspend fun updateDualSpanish(enabled: Boolean) {",
+       '    suspend fun updateMoonshineStreamingCompare(enabled: Boolean) {\n        appContext.dataStore.edit { it[PreferencesKeys.KEY_MOONSHINE_COMPARE] = enabled }\n    }\n\n    suspend fun updateDualSpanish(enabled: Boolean) {')
+p="app/src/main/java/com/example/service/AudioCaptureService.kt"
+edit(p,"import com.example.asr.DualSpanishRecognizer",
+       "import com.example.asr.DualSpanishRecognizer\nimport com.example.asr.MoonshineStreamingProbe")
+edit(p,"    @Volatile private var activeDualSpanish: DualSpanishRecognizer? = null",
+       "    @Volatile private var activeDualSpanish: DualSpanishRecognizer? = null\n    @Volatile private var streamComparisonEnabled = false")
+edit(p,"                enableDualSpanish = settings.isDualSpanishEnabled",
+       "                enableDualSpanish = settings.isDualSpanishEnabled\n                streamComparisonEnabled = settings.isMoonshineStreamingCompareEnabled",count=2)
+edit(p,"            val dualSpanish = if (enableDualSpanish &&",
+       "            val streamingProbe = if (streamComparisonEnabled)\n                MoonshineStreamingProbe.createIfInstalled(this@AudioCaptureService) else null\n            val dualSpanish = if (enableDualSpanish && streamingProbe == null &&")
+edit(p,"                            dualSpanish?.offer(floatSamples)",
+       "                            streamingProbe?.offer(floatSamples)\n                            dualSpanish?.offer(floatSamples)")
+edit(p,"                    dualSpanish?.finish()\n                    activeDualSpanish = null",
+       "                    dualSpanish?.finish()\n                    activeDualSpanish = null\n                    streamingProbe?.finish()")
+p="app/src/main/java/com/example/ui/SettingsScreen.kt"
+edit(p,'            ChoiceSetting(\n                title = "麦克风采集模式",',
+'''            val streamStatus by com.example.asr.MoonshineStreamingProbe.recordingStatus.collectAsStateWithLifecycle()
+            SwitchSetting(
+                title = "Moonshine Streaming 西语对照",
+                subtitle = "共享录音PCM，不影响当前Kroko字幕；结果进入课堂ZIP。模型需先在模型中心下载。状态：" + streamStatus,
+                checked = settings.isMoonshineStreamingCompareEnabled,
+                tag = "toggle_streaming_asr_probe"
+            ) { scope.launch { repo.updateMoonshineStreamingCompare(it) } }
+
+            ChoiceSetting(
+                title = "麦克风采集模式",''')
+p="app/src/main/java/com/example/ui/ModelManagementScreen.kt"
+edit(p,"    val context = LocalContext.current",
+'''    val context = LocalContext.current
+    val moonshineStatus by com.example.asr.MoonshineStreamingProbe.installStatus.collectAsStateWithLifecycle()
+    val moonshineScope = rememberCoroutineScope()
+    LaunchedEffect(context) { com.example.asr.MoonshineStreamingProbe.refreshStatus(context) }''')
+file=root/p
+s=file.read_text(encoding="utf-8")
+idx=s.index('            items(speechModels, key = ')
+s=s[:idx]+'''            item(key = "moonshine_streaming_es") {
+                Surface(shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Moonshine Spanish Streaming", fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall)
+                            Text("真实流式 · 模型按需下载 · 单麦克风共享",
+                                style = MaterialTheme.typography.labelSmall)
+                            Text(moonshineStatus, style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (moonshineStatus.startsWith("已安装")) {
+                            Text("已安装", color = MaterialTheme.colorScheme.primary)
+                        } else {
+                            OutlinedButton(
+                                enabled = !moonshineStatus.startsWith("正在"),
+                                modifier = Modifier.testTag("download_moonshine_streaming"),
+                                onClick = { moonshineScope.launch {
+                                    runCatching { com.example.asr.MoonshineStreamingProbe.downloadModel(context) }
+                                } }
+                            ) { Text(if (moonshineStatus.startsWith("正在")) "下载中" else "下载") }
+                        }
+                    }
+                }
+            }
+'''+s[idx:]
+file.write_text(s,encoding="utf-8")
+edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31001')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1-streaming"')
+edit("app/src/main/res/values/strings.xml",
+     '<string name="app_name">Tralive v3 诊断版</string>',
+     '<string name="app_name">Tralive 流式实验版</string>')
+edit("app/src/test/java/com/example/ExampleRobolectricTest.kt",
+     'assertEquals("Tralive v3 诊断版", appName)',
+     'assertEquals("Tralive 流式实验版", appName)')
+print("Moonshine shared-PCM stream comparison integrated.")
