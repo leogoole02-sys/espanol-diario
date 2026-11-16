@@ -1,9 +1,9 @@
-name: Build Tralive 2.0 Lite Models + Xiaomi Audio APK
+name: Build Tralive v3 classroom diagnostics APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [tralive-compact-models-audio]
+    branches: [tralive-v3-classroom-diagnostics]
 
 permissions:
   contents: read
@@ -36,12 +36,13 @@ jobs:
           python3 patch_tralive_bundled_models.py upstream
           python3 patch_tralive_dual_asr.py upstream
           python3 patch_tralive_light_audio.py upstream
+          python3 patch_tralive_audio_diagnostics.py upstream
       - name: Package complete modified source
         run: zip -qr Tralive-dual-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: Publish source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v2.0-lite-source
+          name: Tralive-v3-diagnostics-source
           path: Tralive-dual-source.zip
           retention-days: 14
       - name: Build APK
@@ -52,7 +53,7 @@ jobs:
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v2.0-lite-apk
+          name: Tralive-v3-diagnostics-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
