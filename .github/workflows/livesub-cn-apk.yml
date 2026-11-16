@@ -3,7 +3,7 @@ name: Build Tralive v3.1 shared-PCM Moonshine streaming APK
 on:
   workflow_dispatch:
   push:
-    branches: [tralive-v3-moonshine-streaming-probe]
+    branches: [tralive-v3-moonshine-streaming-probe, tralive-v3-offline-phrase-resources]
 
 permissions:
   contents: read

@@ -252,9 +252,73 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt", '        item(
         }
         item(key = "tabs") {''')
 
+
+# Install Spanish/Chinese glossary and Tatoeba TSV files as local SQLite indexes.
+for target in ("main/java/com/example/translate/OfflineClassroomPhrases.kt",
+               "test/java/com/example/OfflineClassroomPhrasesTest.kt"):
+    source = Path(__file__).resolve().parent / "patch_files" / Path(target).name
+    (root / "app/src" / target).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+edit("app/src/main/java/com/example/translate/LocalTranslatorEngine.kt",
+     '        if (!hasRequiredPacks(detectedCode, tgtCode)) {',
+     '''        if (request.isFinal && detectedCode == "es" && tgtCode == "zh") {
+            val local = OfflineClassroomPhrases.match(context, text)
+            if (local != null) {
+                _isModelMissing.value = false
+                return result(local.translation, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+            }
+        }
+
+        if (!hasRequiredPacks(detectedCode, tgtCode)) {''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     "import com.example.asr.SpeechModelBackup",
+     "import com.example.asr.SpeechModelBackup\nimport com.example.translate.OfflineClassroomPhrases")
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     '    var tab by rememberSaveable { mutableIntStateOf(0) }',
+     '''    var glossaryInstalled by remember {
+        mutableStateOf(OfflineClassroomPhrases.isInstalled(context, OfflineClassroomPhrases.Resource.GLOSSARY))
+    }
+    var tatoebaInstalled by remember {
+        mutableStateOf(OfflineClassroomPhrases.isInstalled(context, OfflineClassroomPhrases.Resource.TATOEBA))
+    }
+    val importGlossary = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) transfer {
+            val count = OfflineClassroomPhrases.install(context, OfflineClassroomPhrases.Resource.GLOSSARY, uri)
+            glossaryInstalled = true
+            "已导入词典（$count 行）"
+        }
+    }
+    val importTatoeba = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) transfer {
+            val count = OfflineClassroomPhrases.install(context, OfflineClassroomPhrases.Resource.TATOEBA, uri)
+            tatoebaInstalled = true
+            "已导入 Tatoeba（$count 行）"
+        }
+    }
+    val textFormats = arrayOf("text/*", "application/octet-stream")
+    var tab by rememberSaveable { mutableIntStateOf(0) }''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     '            item(key = "language_header") {',
+     '''            if (tab == 2) item(key = "local_translation_resources") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val canImport = !backupBusy && !isCapturing && activeDownloadId == null
+                    Text("离线西中词句", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = canImport, onClick = { importGlossary.launch(textFormats) }) {
+                            Text(if (glossaryInstalled) "更新词典" else "导入词典")
+                        }
+                        OutlinedButton(enabled = canImport, onClick = { importTatoeba.launch(textFormats) }) {
+                            Text(if (tatoebaInstalled) "更新 Tatoeba" else "导入 Tatoeba")
+                        }
+                    }
+                    Text("UTF-8 TSV · 确认后的西语整句优先查询本地词句", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            item(key = "language_header") {''')
+
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31003')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.2-streaming"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31004')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.3-streaming"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive 流式实验版</string>')

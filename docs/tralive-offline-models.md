@@ -41,3 +41,13 @@
 - [Tatoeba 语料使用与署名](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus)
 - [Android 共享目录访问](https://developer.android.com/training/data-storage/shared/documents-files)
 - [Android 应用专属存储](https://developer.android.com/training/data-storage/app-specific)
+
+## 西中词典与 Tatoeba 本地索引
+
+翻译包页可从同一个共享文件导入两类 UTF-8 TSV。词典每行是西语、制表符、中文。Tatoeba 每行是西语、中文、西语句子 ID、中文句子 ID，列之间用制表符分隔。开头为 # 的行可用于记录来源。导入后，中间草稿沿用实时翻译，确认后的西语文本先作精确匹配。有多种译法的词句回退到原翻译引擎。当前支持自己维护的西中词典及下述 CC0 句对索引。
+
+从 [Tatoeba 下载页](https://tatoeba.org/en/downloads)取得 CC0 句子和 links 后生成西中子集，保留 TSV 在手机的 Documents 目录。重新安装或换包后，通过同一文件离线导入。
+
+```sh
+python3 scripts/build_tralive_tatoeba.py --cc0-sentences sentences_CC0.tar.bz2 --links links.tar.bz2 --output tatoeba-es-zh.tsv
+```
