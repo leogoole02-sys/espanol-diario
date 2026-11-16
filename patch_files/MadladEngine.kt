@@ -1,6 +1,5 @@
 package com.example.translate
 
-import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
 import ai.onnxruntime.OnnxJavaType
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
@@ -18,7 +17,7 @@ import kotlin.coroutines.coroutineContext
 internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
     private val environment = OrtEnvironment.getEnvironment()
     private val opened = mutableListOf<OrtSession>()
-    private val tokenizer = HuggingFaceTokenizer.newInstance(tokenizerFile.toPath())
+    private val tokenizer = NativeSentencePiece(tokenizerFile)
     private val embed: OrtSession
     private val encoder: OrtSession
     private val decoder: OrtSession
@@ -59,7 +58,7 @@ internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
         (session.inputInfo.getValue(name).info as TensorInfo).type == OnnxJavaType.INT32
 
     suspend fun translateSpanish(text: String): String? {
-        val encoded = tokenizer.encode("<2zh> $text", false, false).ids
+        val encoded = tokenizer.encode("<2zh> $text")
         if (encoded.isEmpty() || encoded.size > 128) return null
         val length = encoded.size + 1
         val allIds = encoded + 1L
@@ -120,7 +119,7 @@ internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
                 for (index in 1 until logits.limit()) {
                     if (logits.get(index) > logits.get(best)) best = index
                 }
-                if (best == 1) return tokenizer.decode(output.toLongArray(), true).takeIf { it.isNotBlank() }
+                if (best == 1) return tokenizer.decode(output.toLongArray()).takeIf { it.isNotBlank() }
                 input = best.toLong()
                 output += input
             }

@@ -1,7 +1,8 @@
 package com.example
 
 import ai.moonshine.voice.JNI
-import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
+import com.example.translate.NativeSentencePiece
+import java.io.File
 import ai.onnxruntime.OrtEnvironment
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,10 +21,18 @@ class NativeRecognizerLoadTest {
         assertTrue("Moonshine JNI must return a valid version", JNI.moonshineGetVersion() > 0)
         assertTrue("Full ONNX Runtime must initialize", OrtEnvironment.getEnvironment().version.startsWith("1.30."))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        context.assets.open("madlad-google-tokenizer.json").use { asset ->
-            HuggingFaceTokenizer.newInstance(asset, emptyMap()).use { tokenizer ->
-                assertTrue(tokenizer.encode("<2zh> La clase empieza a las cuatro.", false, false).ids.isNotEmpty())
+        val fixture = File.createTempFile("madlad-tokenizer-", ".model", context.cacheDir)
+        try {
+            context.assets.open("madlad-sentencepiece.model").use { asset ->
+                fixture.outputStream().use { asset.copyTo(it) }
             }
+            NativeSentencePiece(fixture).use { tokenizer ->
+                val ids = tokenizer.encode("<2zh> La clase empieza a las cuatro.")
+                assertTrue(ids.isNotEmpty())
+                assertTrue(tokenizer.decode(ids).contains("clase"))
+            }
+        } finally {
+            fixture.delete()
         }
     }
 }

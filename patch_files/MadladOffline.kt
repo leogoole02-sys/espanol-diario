@@ -25,7 +25,7 @@ object MadladOffline {
     private const val PACK_SIZE = 1_482_639_037L
     private const val SHA256 = "ec3183e6106182938fe095d8e48057e2412ded278b560c2dc818c72cfedd682d"
     private const val LOAD_HEADROOM = 3L * 1024L * 1024L * 1024L
-    private const val TOKENIZER = "madlad-google-tokenizer.json"
+    private const val TOKENIZER = "madlad-sentencepiece.model"
     private val required = listOf(
         "madlad_embed_8bit.onnx",
         "Int4Acc4/madlad_encoder_4bit.onnx",
@@ -83,7 +83,7 @@ object MadladOffline {
                     val selected = members.filter { !it.isDirectory && it.name.startsWith(root) }.filter { entry ->
                         val relative = entry.name.removePrefix(root)
                         relative.startsWith("Int4Acc4/") ||
-                            relative == required.first() ||
+                            relative == required.first() || relative == "spiece.model" ||
                             relative.startsWith(required.first() + ".")
                     }
                     val expandedBytes = selected.sumOf { it.size }
@@ -154,6 +154,8 @@ object MadladOffline {
     }
 
     private fun open(context: Context): MadladEngine {
+        val original = File(model(context), "spiece.model")
+        if (original.isFile) return MadladEngine(model(context), original)
         val directory = files(context)
         val tokenizer = File(directory, TOKENIZER)
         if (!tokenizer.isFile) {

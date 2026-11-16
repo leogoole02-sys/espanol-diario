@@ -257,7 +257,7 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
             item(key = "language_header") {''')
 
 
-for name in ("MadladEngine.kt", "MadladOffline.kt"):
+for name in ("MadladEngine.kt", "MadladOffline.kt", "NativeSentencePiece.kt"):
     source = Path(__file__).resolve().parent / "patch_files" / name
     (root / "app/src/main/java/com/example/translate" / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -269,10 +269,7 @@ edit("app/build.gradle.kts", "  implementation(libs.sherpa.onnx)", '''  implemen
   implementation("com.google.android.material:material:1.10.0")
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
   implementation("androidx.work:work-runtime:2.9.1")
-  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")
-  implementation("ai.djl.android:core:0.33.0")
-  implementation("ai.djl.huggingface:tokenizers:0.33.0")
-  implementation("ai.djl.android:tokenizer-native:0.33.0")''')
+  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")''')
 edit("app/src/main/java/com/example/translate/LocalTranslatorEngine.kt",
      '''                return result(local.translation, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
             }
@@ -349,8 +346,8 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
             if (tab == 2) item(key = "local_translation_resources") {''')
 
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.madlad"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32003')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.2-madlad"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32004')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.3-madlad"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive MADLAD 实验版</string>')
