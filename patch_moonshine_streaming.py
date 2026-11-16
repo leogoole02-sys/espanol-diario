@@ -164,6 +164,8 @@ backup_source = root / "app/src/main/java/com/example/asr/SpeechModelBackup.kt"
 backup_source.write_text((Path(__file__).resolve().parent / "patch_files" / "SpeechModelBackup.kt").read_text(encoding="utf-8"), encoding="utf-8")
 backup_test = root / "app/src/test/java/com/example/SpeechModelBackupTest.kt"
 backup_test.write_text((Path(__file__).resolve().parent / "patch_files" / "SpeechModelBackupTest.kt").read_text(encoding="utf-8"), encoding="utf-8")
+smoke_test = root / "app/src/androidTest/java/com/example/NativeRecognizerLoadTest.kt"
+smoke_test.write_text((Path(__file__).resolve().parent / "patch_files" / "NativeRecognizerLoadTest.kt").read_text(encoding="utf-8"), encoding="utf-8")
 manager = "app/src/main/java/com/example/asr/ModelManager.kt"
 edit(manager, "import android.content.Context", "import android.content.Context\nimport kotlinx.coroutines.sync.Mutex\nimport kotlinx.coroutines.sync.withLock")
 edit(manager, '    private val _activeDownloadId = MutableStateFlow<String?>(null)', '''    private val portableFileLock = Mutex()

@@ -51,6 +51,40 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon :app:assembleDebug
+      - name: Unit tests
+        working-directory: upstream
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Verify signed APK
+        working-directory: upstream
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -tq "$apk"
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app.tralive.stream/) exit 1 }'
+          python3 - "$apk" <<'PY'
+          import sys
+          from zipfile import ZipFile
+
+          with ZipFile(sys.argv[1]) as apk:
+              arm64 = [file for file in apk.namelist() if file.startswith("lib/arm64-v8a/")]
+              for name in ("libonnxruntime.so", "libsherpa-onnx-jni.so", "libmoonshine-jni.so"):
+                  assert arm64.count("lib/arm64-v8a/" + name) == 1, name
+              assert not any(item.filename.startswith("assets/") and item.file_size > 20_000_000
+                             for item in apk.infolist()), "large bundled asset"
+          PY
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Smoke-test native ASR on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: cd upstream && ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.NativeRecognizerLoadTest
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
@@ -58,6 +92,3 @@ jobs:
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-      - name: Unit tests
-        working-directory: upstream
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
