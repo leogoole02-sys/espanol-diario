@@ -1,4 +1,4 @@
-name: 编译 Tralive 2.0 内置模型版 APK
+name: 编译 Tralive 2.0 双模型复核版 APK
 
 on:
   workflow_dispatch:
@@ -35,6 +35,7 @@ jobs:
           python3 patch_classroom_v4.py upstream
           python3 patch_tralive_2.py upstream
           python3 patch_tralive_bundled_models.py upstream
+          python3 patch_tralive_dual_asr.py upstream
       - name: 下载并校验内置西语语音模型
         run: |
           set -euo pipefail
@@ -44,12 +45,20 @@ jobs:
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2"
           echo "31b2230a95d23290b308b393da930015a4b2105cb3abb9367aed35f7fcf29cf1  upstream/app/src/main/assets/model_packs/kroko_es.tar.bz2" | sha256sum --check
           test "$(stat -c%s upstream/app/src/main/assets/model_packs/kroko_es.tar.bz2)" -eq 124394665
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 900 \
+            --output upstream/app/src/main/assets/model_packs/moonshine_es.tar.bz2 \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-es-quantized-2026-02-27.tar.bz2"
+          test "$(stat -c%s upstream/app/src/main/assets/model_packs/moonshine_es.tar.bz2)" -eq 50846902
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 180 \
+            --output upstream/app/src/main/assets/model_packs/silero_vad.onnx \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+          test "$(stat -c%s upstream/app/src/main/assets/model_packs/silero_vad.onnx)" -gt 100000
       - name: 打包完整中文修改后源码
         run: zip -qr LiveSub-CN-full-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: 上传完整源码（不依赖编译是否成功）
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v2.0-bundled-source
+          name: Tralive-v2.0-dual-source
           path: LiveSub-CN-full-source.zip
           retention-days: 14
       - name: 构建安卓 APK
@@ -60,25 +69,8 @@ jobs:
       - name: 发布可下载 APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v2.0-bundled-apk
+          name: Tralive-v2.0-dual-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-      - name: 生成可与旧版并存的 Tralive 安装包
-        working-directory: upstream
-        run: |
-          sed -i 's/applicationId = "app.livesub.cn"/applicationId = "app.tralive.bundled"/' app/build.gradle.kts
-          sed -i 's#<string name="app_name">Tralive</string>#<string name="app_name">Tralive 内置版</string>#' app/src/main/res/values/strings.xml
-          grep -F 'applicationId = "app.tralive.bundled"' app/build.gradle.kts
-          grep -F '<string name="app_name">Tralive 内置版</string>' app/src/main/res/values/strings.xml
-          ./gradlew --no-daemon :app:assembleDebug
-          mkdir -p ../coexist-apk
-          cp app/build/outputs/apk/debug/*.apk ../coexist-apk/Tralive-2.0-bundled-coexist.apk
-      - name: 上传不覆盖旧版的 Tralive 安装包
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-v2.0-bundled-coexist-apk
-          path: coexist-apk/*.apk
           if-no-files-found: error
           retention-days: 14
       - name: 运行单元测试
