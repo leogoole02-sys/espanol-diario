@@ -26,6 +26,13 @@ jobs:
           unzip -q Madlad.zip -d madlad-pack
           curl --fail --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 --output tokenizer.json https://huggingface.co/google/madlad400-3b-mt/resolve/fa184c675da0b5c9e1c8694fccd4e12e2d422094/tokenizer.json
           sha256sum tokenizer.json
+      - name: Confirm the embedded SentencePiece fixture matches the model archive
+        run: |
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 --output google-spiece.model https://huggingface.co/google/madlad400-3b-mt/resolve/fa184c675da0b5c9e1c8694fccd4e12e2d422094/spiece.model
+          archived_model="$(find madlad-pack -name spiece.model -print -quit)"
+          test -n "$archived_model"
+          cmp google-spiece.model "$archived_model"
+          sha256sum google-spiece.model "$archived_model"
       - name: Run two offline Spanish to Chinese translations
         shell: bash
         run: python scripts/verify_tralive_madlad.py madlad-pack --tokenizer-json tokenizer.json
