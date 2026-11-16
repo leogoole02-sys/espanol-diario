@@ -380,3 +380,75 @@ notice=root/'app/src/main/assets/model_packs/DUAL_NOTICE.txt'
 notice.parent.mkdir(parents=True,exist_ok=True)
 notice.write_text('''Tralive Dual Spanish ASR: Kroko (CC-BY-SA) and Moonshine v2 Spanish Base.\n\nThis Moonshine AI Model is licensed under the Moonshine AI Community License, Copyright © Moonshine AI Ltd. All Rights Reserved.\nLicense terms and bundled MOONSHINE_LICENSE.txt apply.\nhttps://github.com/moonshine-ai/moonshine/blob/main/LICENSE\nSource: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-es-quantized-2026-02-27.tar.bz2\nSilero VAD: https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx\nOther licenses are included in the upstream project. The binary is intended for personal/non-commercial testing.\n''',encoding='utf-8')
 print('Tralive two-pass Spanish ASR installed in source; Moonshine archive + Silero VAD must be populated in CI')
+
+# --- cn dual verification: locale-aware tests, bounded sidecar matching ---
+def verified_replace(rel, before, after):
+    p = root / rel
+    s = p.read_text(encoding="utf-8")
+    if s.count(before) != 1:
+        raise RuntimeError("verification anchor mismatch: " + rel + " " + repr(before[:80]))
+    p.write_text(s.replace(before, after, 1), encoding="utf-8")
+
+verified_replace(SRC+"asr/ModelManager.kt",
+    '''            if (damagedModel?.id != "kroko_es") installBundledSpanishModelIfPresent()
+            // Install the accurate Spanish sidecar and its VAD from the APK. Do not
+            // immediately reinstall a model if a previous native load crashed.
+            if (damagedModel?.id != "moonshine_es") installBundledSecondaryIfPresent()''',
+    '''            // Robolectric unit tests have a simulated Android filesystem: do not
+            // decompress bundled models there. Native on-device installs are unchanged.
+            if (!android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)) {
+                if (damagedModel?.id != "kroko_es") installBundledSpanishModelIfPresent()
+                if (damagedModel?.id != "moonshine_es") installBundledSecondaryIfPresent()
+            }''')
+
+verified_replace(SRC+"service/AudioCaptureService.kt",
+    '''            val pendingPrimary = java.util.ArrayDeque<com.example.asr.AsrUtteranceEvent.Final>()
+            val pendingLock = Any()''',
+    '''            val pendingPrimary = java.util.ArrayDeque<com.example.asr.AsrUtteranceEvent.Final>()
+            val pendingLock = Any()
+            // Require meaningful overlapping Spanish words before replacing a primary
+            // result: Moonshine and Kroko do not necessarily segment speech identically.
+            fun sameSpanishPhrase(a: String, b: String): Boolean {
+                val stopwords = setOf("que", "con", "por", "para", "una", "uno", "los", "las", "del", "como", "pero", "porque", "está", "este", "esta", "eso", "muy")
+                fun words(s: String): Set<String> = Regex("[\\p{L}\\p{N}]+")
+                    .findAll(s.lowercase(java.util.Locale.ROOT))
+                    .map { it.value }.filter { it.length >= 3 && it !in stopwords }.toSet()
+                val x = words(a)
+                val y = words(b)
+                if (x.isEmpty() || y.isEmpty()) return false
+                val matches = x.intersect(y).size
+                return matches >= 2 || (matches == 1 && minOf(x.size, y.size) <= 2)
+            }''')
+
+verified_replace(SRC+"service/AudioCaptureService.kt",
+    '''                                        val matched = synchronized(pendingLock) {
+                                            val head = pendingPrimary.peekFirst()
+                                            if (head != null && System.currentTimeMillis() - head.timestamp <= 8_000L)
+                                                pendingPrimary.pollFirst() else null
+                                        }
+                                        translatorEngine.translateText(event.text, isFinal = true,
+                                            utteranceId = matched?.utteranceId ?: event.utteranceId,
+                                            languageHint = event.language)''',
+    '''                                        val matched = synchronized(pendingLock) {
+                                            val now = System.currentTimeMillis()
+                                            pendingPrimary.firstOrNull { candidate ->
+                                                now - candidate.timestamp in 0L..8_000L &&
+                                                    sameSpanishPhrase(candidate.text, event.text)
+                                            }?.also { pendingPrimary.remove(it) }
+                                        }
+                                        if (matched != null) {
+                                            translatorEngine.translateText(event.text, isFinal = true,
+                                                utteranceId = matched.utteranceId, languageHint = event.language)
+                                        } else {
+                                            Log.d(PIPELINE_TAG, "Unmatched Moonshine segment; primary transcript will be kept")
+                                        }''')
+
+verified_replace("app/src/test/java/com/example/ExampleRobolectricTest.kt",
+    'assertEquals("LiveAudio Translate", appName)', 'assertEquals("Tralive", appName)')
+verified_replace("app/src/test/java/com/example/AccuracyModeTest.kt",
+    'languageHelp(japanese, senseVoice).text.contains("only")',
+    'languageHelp(japanese, senseVoice).text.contains("只识别")')
+verified_replace("app/src/test/java/com/example/AccuracyModeTest.kt",
+    'languageHelp(japanese, streaming).text.contains("can\'t be locked")',
+    'languageHelp(japanese, streaming).text.contains("仍可能误判")')
+print("Dual ASR validation: safe alignment, test isolation, localized assertions")
