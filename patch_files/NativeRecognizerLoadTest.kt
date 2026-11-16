@@ -13,6 +13,7 @@ class NativeRecognizerLoadTest {
     fun sherpaAndMoonshineLoadInTheSameProcess() {
         // Force class initialization so the Sherpa JNI loader runs.
         Class.forName(OnlineRecognizer::class.java.name)
+        JNI.ensureLibraryLoaded()
         assertTrue("Moonshine JNI must return a valid version", JNI.moonshineGetVersion() > 0)
     }
 }
