@@ -1,0 +1,52 @@
+name: Audit Tralive APK native dependencies
+
+on:
+  push:
+    branches: [tralive-native-abi-audit]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: 43980201832
+            artifact: Tralive-v3.1-streaming-apk
+            variant: streaming
+          - run: 43981185406
+            artifact: Tralive-v3.2-madlad-experimental-apk
+            variant: madlad
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the signed APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ matrix.run }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          for attempt in $(seq 1 32); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[].name' | grep -Fx "$ARTIFACT"; then
+              exit 0
+            fi
+            sleep 15
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+          name: ${{ matrix.artifact }}
+          path: app
+      - name: Audit ELF files from the installed package
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          flags=()
+          if [ "$VARIANT" = madlad ]; then flags+=(--madlad); fi
+          python3 scripts/verify_tralive_android_elf.py app/app-debug.apk "${flags[@]}"
