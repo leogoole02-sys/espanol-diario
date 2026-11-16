@@ -24,7 +24,7 @@ replace(archive,
  '''    fun stop() {
         synchronized(lock) { safelyFinish() }
     }''',
- '''    /** Audio statistics are sampled at ~5-second intervals, with timestamps and audio cursor. */
+ r'''    /** Audio statistics are sampled at ~5-second intervals, with timestamps and audio cursor. */
     fun appendAudioDiagnostic(
         audioCursorMs: Long, rawDbfs: Double, processedDbfs: Double,
         backlogMs: Long, lastDecodeMs: Long, droppedChunks: Long,
