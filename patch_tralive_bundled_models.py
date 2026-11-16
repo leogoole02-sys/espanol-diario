@@ -104,8 +104,7 @@ patch_file(gradle, '  packaging {\n    jniLibs {',
   }
   packaging {
     jniLibs {''')
-patch_file(gradle, 'versionCode = 20000', 'versionCode = 20100')
-patch_file(gradle, 'versionName = "2.0"', 'versionName = "2.1"')
+patch_file(gradle, 'versionCode = 20000', 'versionCode = 20001')
 (root/'MODEL_ATTRIBUTION.md').write_text('''# Bundled Spanish speech model
 Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
 Filename: sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2
