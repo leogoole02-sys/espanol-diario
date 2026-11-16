@@ -38,6 +38,11 @@ jobs:
           python3 patch_tralive_light_audio.py upstream
           python3 patch_tralive_audio_diagnostics.py upstream
           python3 patch_moonshine_streaming.py upstream
+      - name: Prepare separately linked ASR runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf
+          python3 scripts/prepare_tralive_native_aars.py upstream/app/libs
       - name: Package complete modified source
         run: zip -qr Tralive-dual-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: Publish source artifact
@@ -67,7 +72,8 @@ jobs:
 
           with ZipFile(sys.argv[1]) as apk:
               arm64 = [file for file in apk.namelist() if file.startswith("lib/arm64-v8a/")]
-              for name in ("libonnxruntime.so", "libsherpa-onnx-jni.so", "libmoonshine-jni.so"):
+              for name in ("libtralive_sherpa_ort.so", "libtralive_moonshine_ort.so",
+                           "libsherpa-onnx-jni.so", "libmoonshine-jni.so"):
                   assert arm64.count("lib/arm64-v8a/" + name) == 1, name
               assert not any(item.filename.startswith("assets/") and item.file_size > 20_000_000
                              for item in apk.infolist()), "large bundled asset"

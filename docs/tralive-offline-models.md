@@ -51,3 +51,7 @@
 ```sh
 python3 scripts/build_tralive_tatoeba.py --sentences sentences_detailed.tar.bz2 --links links.tar.bz2 --output tatoeba-es-zh.tsv
 ```
+
+## 原生识别组件
+
+v3.1.4 给 Sherpa 和 Moonshine 各自保留对应的 ONNX 运行库，使用独立 ELF SONAME。APK 安装测试验证两个库可以在同一 Android 进程中初始化。

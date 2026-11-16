@@ -19,7 +19,7 @@ edit("gradle/libs.versions.toml",'sherpaOnnx = "8.6.10"','sherpaOnnx = "8.6.10"\
 edit("gradle/libs.versions.toml",
  'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }',
  'mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }\nmoonshine-voice = { group = "ai.moonshine", name = "moonshine-voice", version.ref = "moonshineVoice" }')
-# Moonshine's AAR is repackaged below before being added to the app.
+# The workflow prepares Sherpa and Moonshine's versioned native AARs.
 p="app/src/main/java/com/example/data/SettingsRepository.kt"
 edit(p,'    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review',
        '    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review\n    val isMoonshineStreamingCompareEnabled: Boolean = false,')
@@ -92,66 +92,13 @@ s=s[:idx]+'''            item(key = "moonshine_streaming_es") {
             }
 '''+s[idx:]
 file.write_text(s,encoding="utf-8")
-# Keep Sherpa's ONNX Runtime as the only dependency providing that SONAME.
-# Preserve Moonshine's manifest, classes, and JNI entry points in a local AAR.
-edit("app/build.gradle.kts", 'plugins {',
-     'import java.util.zip.ZipEntry\nimport java.util.zip.ZipFile\nimport java.util.zip.ZipOutputStream\n\nplugins {')
-build_file = root / "app/build.gradle.kts"
-moonshine_runtime = r'''
-
-abstract class PrepareTraliveMoonshineAar : DefaultTask() {
-  @get:InputFile
-  @get:PathSensitive(PathSensitivity.NONE)
-  abstract val originalAar: RegularFileProperty
-
-  @get:OutputFile
-  abstract val preparedAar: RegularFileProperty
-
-  @TaskAction
-  fun prepare() {
-    val target = preparedAar.get().asFile
-    target.parentFile.mkdirs()
-    val removed = mutableSetOf<String>()
-    ZipFile(originalAar.get().asFile).use { input ->
-      ZipOutputStream(target.outputStream().buffered()).use { output ->
-        for (entry in input.entries()) {
-          if (entry.name.startsWith("jni/") && entry.name.endsWith("/libonnxruntime.so")) {
-            removed.add(entry.name)
-            continue
-          }
-          output.putNextEntry(ZipEntry(entry.name))
-          if (!entry.isDirectory) input.getInputStream(entry).use { it.copyTo(output) }
-          output.closeEntry()
-        }
-      }
-    }
-    check("jni/arm64-v8a/libonnxruntime.so" in removed) {
-      "The Moonshine Android AAR packaging changed"
-    }
-    logger.lifecycle("Removed Moonshine's duplicate ONNX Runtime: ${removed.sorted().joinToString()}")
-  }
-}
-
-val traliveMoonshineOriginal by configurations.creating {
-  isCanBeConsumed = false
-  isCanBeResolved = true
-  isTransitive = false
-}
-val prepareTraliveMoonshineAar by tasks.registering(PrepareTraliveMoonshineAar::class) {
-  originalAar.set(layout.file(traliveMoonshineOriginal.elements.map { it.single().asFile }))
-  preparedAar.set(layout.buildDirectory.file("generated/tralive/moonshine-voice-0.1.6.aar"))
-}
-dependencies {
-  traliveMoonshineOriginal("ai.moonshine:moonshine-voice:0.1.6@aar")
-  implementation(files(prepareTraliveMoonshineAar.flatMap { it.preparedAar }).builtBy(prepareTraliveMoonshineAar))
-  // Runtime dependencies declared by Moonshine Voice 0.1.6's Android library.
+# Keep each ASR SDK linked to its versioned vendor runtime.
+edit("app/build.gradle.kts", "  implementation(libs.sherpa.onnx)", '''  implementation(files("libs/tralive-sherpa.aar", "libs/tralive-moonshine.aar"))
+  implementation("com.bihe0832.android:lib-audio:8.6.10")
   implementation("androidx.appcompat:appcompat:1.6.1")
   implementation("com.google.android.material:material:1.10.0")
   implementation("com.squareup.okhttp3:okhttp:4.12.0")
-  implementation("androidx.work:work-runtime:2.9.1")
-}
-'''
-build_file.write_text(build_file.read_text(encoding="utf-8") + moonshine_runtime, encoding="utf-8")
+  implementation("androidx.work:work-runtime:2.9.1")''')
 edit("app/src/main/java/com/example/asr/SpeechRecognizerEngine.kt",
      '                val error = "Failed to initialize ASR engine: ${t.localizedMessage}"',
      '''                val detail = t.cause?.message ?: t.message.orEmpty()
@@ -317,8 +264,8 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
             item(key = "language_header") {''')
 
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31004')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.3-streaming"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31005')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.4-streaming"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive 流式实验版</string>')
