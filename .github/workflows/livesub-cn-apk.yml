@@ -94,21 +94,21 @@ jobs:
           retention-days: 14
 
   tatoeba-es-zh:
-    name: Build Spanish–Chinese CC0 Tatoeba index
+    name: Build attributed Spanish–Chinese Tatoeba index
     if: github.ref_name == 'tralive-v3-offline-phrase-resources'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Retrieve Tatoeba's CC0 sentences and links
+      - name: Retrieve Tatoeba's detailed sentences and links
         run: |
-          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 240 --output sentences_CC0.tar.bz2 https://downloads.tatoeba.org/exports/sentences_CC0.tar.bz2
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 240 --output sentences_detailed.tar.bz2 https://downloads.tatoeba.org/exports/sentences_detailed.tar.bz2
           curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 240 --output links.tar.bz2 https://downloads.tatoeba.org/exports/links.tar.bz2
       - name: Build Spanish–Chinese phrase pack
-        run: python3 scripts/build_tralive_tatoeba.py --cc0-sentences sentences_CC0.tar.bz2 --links links.tar.bz2 --output tatoeba-es-zh.tsv
+        run: python3 scripts/build_tralive_tatoeba.py --sentences sentences_detailed.tar.bz2 --links links.tar.bz2 --output tatoeba-es-zh.tsv
       - uses: actions/upload-artifact@v4
         with:
-          name: Tralive-Tatoeba-es-zh-CC0
+          name: Tralive-Tatoeba-es-zh
           path: tatoeba-es-zh.tsv
           if-no-files-found: error
           retention-days: 14

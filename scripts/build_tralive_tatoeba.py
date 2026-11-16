@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a Tralive Spanish–Chinese TSV from Tatoeba's CC0 sentences and links."""
+"""Build a Tralive Spanish–Chinese TSV from Tatoeba's detailed sentence and link exports."""
 import argparse
 from contextlib import contextmanager
 import csv
@@ -29,12 +29,12 @@ def load_sentences(db, path):
     def items():
         with records(path) as rows:
             for row in rows:
-                if len(row) not in (3, 4) or row[1] not in {"spa", "cmn", "zho"}:
+                if len(row) != 6 or row[1] not in {"spa", "cmn", "zho"}:
                     continue
-                text = row[2].strip()
-                if row[0].isdigit() and text and len(text) <= 1800:
-                    yield int(row[0]), "es" if row[1] == "spa" else "zh", text
-    db.executemany("INSERT INTO sentence VALUES (?, ?, ?)", items())
+                text, author = row[2].strip(), row[3].strip()
+                if row[0].isdigit() and text and len(text) <= 1800 and author not in {"", "\\N"}:
+                    yield int(row[0]), "es" if row[1] == "spa" else "zh", text, author
+    db.executemany("INSERT INTO sentence VALUES (?, ?, ?, ?)", items())
 
 
 def load_links(db, path):
@@ -57,26 +57,29 @@ def write_index(sentences, links, output):
         db = sqlite3.connect(Path(working) / "sentences.sqlite")
         try:
             db.executescript("""
-                CREATE TABLE sentence(id INTEGER PRIMARY KEY, lang TEXT, text TEXT);
+                CREATE TABLE sentence(id INTEGER PRIMARY KEY, lang TEXT, text TEXT, author TEXT);
                 CREATE TABLE pair(es INTEGER, zh INTEGER, PRIMARY KEY(es, zh)) WITHOUT ROWID;
                 """)
             load_sentences(db, sentences)
             load_links(db, links)
             db.commit()
             pairs = db.execute("""
-                SELECT es.text, zh.text, es.id, zh.id
+                SELECT es.text, zh.text, es.id, zh.id, es.author, zh.author
                 FROM pair JOIN sentence AS es ON pair.es = es.id JOIN sentence AS zh ON pair.zh = zh.id
                 ORDER BY es.id, zh.id
                 """)
             staged = Path(working) / "phrases.tsv"
             with staged.open("w", encoding="utf-8", newline="") as stream:
-                stream.write("# Tatoeba CC0 Spanish–Chinese pairs. https://tatoeba.org/en/downloads\n")
+                stream.write("# Tatoeba Spanish–Chinese pairs, CC BY 2.0 FR: https://creativecommons.org/licenses/by/2.0/fr/\n")
+                stream.write("# Source: https://tatoeba.org. Source sentences were paired and filtered by language.\n")
                 count = 0
-                for row in pairs:
-                    stream.write("\t".join(map(str, row)) + "\n")
+                for spanish, chinese, es_id, zh_id, es_author, zh_author in pairs:
+                    stream.write(f"# Attribution for the next pair: {es_author} https://tatoeba.org/en/sentences/show/{es_id} ; "
+                                 f"{zh_author} https://tatoeba.org/en/sentences/show/{zh_id}\n")
+                    stream.write(f"{spanish}\t{chinese}\t{es_id}\t{zh_id}\n")
                     count += 1
             if not count:
-                raise ValueError("The files contain no directly linked Spanish–Chinese CC0 pairs")
+                raise ValueError("The files contain no attributed Spanish–Chinese sentence pairs")
             staged.replace(output)
             return count
         finally:
@@ -85,11 +88,11 @@ def write_index(sentences, links, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cc0-sentences", type=Path, required=True, help="Official Tatoeba CC0 sentence export")
+    parser.add_argument("--sentences", type=Path, required=True, help="Official Tatoeba detailed sentence export")
     parser.add_argument("--links", type=Path, required=True, help="Official Tatoeba link export")
     parser.add_argument("--output", type=Path, default=Path("tatoeba-es-zh.tsv"))
     args = parser.parse_args()
-    count = write_index(args.cc0_sentences, args.links, args.output)
+    count = write_index(args.sentences, args.links, args.output)
     print(f"Wrote {count} directly linked sentence pairs to {args.output}")
 
 
