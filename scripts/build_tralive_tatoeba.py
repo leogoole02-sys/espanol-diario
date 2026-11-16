@@ -29,7 +29,7 @@ def load_sentences(db, path):
     def items():
         with records(path) as rows:
             for row in rows:
-                if len(row) != 3 or row[1] not in {"spa", "cmn", "zho"}:
+                if len(row) not in (3, 4) or row[1] not in {"spa", "cmn", "zho"}:
                     continue
                 text = row[2].strip()
                 if row[0].isdigit() and text and len(text) <= 1800:
