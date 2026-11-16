@@ -316,9 +316,98 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
             }
             item(key = "language_header") {''')
 
-edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31004')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1.3-streaming"')
+
+for name in ("MadladEngine.kt", "MadladOffline.kt"):
+    source = Path(__file__).resolve().parent / "patch_files" / name
+    (root / "app/src/main/java/com/example/translate" / name).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+# Use a single complete ONNX Runtime in this experimental build. The emulator
+# test loads Sherpa, Moonshine, and the Java ORT/DJL interfaces in one process.
+edit("app/build.gradle.kts", "  implementation(libs.sherpa.onnx)", '''  implementation(libs.sherpa.onnx) {
+    exclude(group = "com.bihe0832.android", module = "lib-onnx")
+  }
+  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")
+  implementation("ai.djl.android:core:0.33.0")
+  implementation("ai.djl.huggingface:tokenizers:0.33.0")
+  implementation("ai.djl.android:tokenizer-native:0.33.0")''')
+edit("app/src/main/java/com/example/translate/LocalTranslatorEngine.kt",
+     '''                return result(local.translation, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+            }
+        }''',
+     '''                return result(local.translation, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+            }
+            val enhanced = MadladOffline.translate(context, text)
+            if (enhanced != null) {
+                _isModelMissing.value = false
+                return result(enhanced, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+            }
+        }''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     "import com.example.translate.OfflineClassroomPhrases",
+     "import com.example.translate.OfflineClassroomPhrases\nimport com.example.translate.MadladOffline")
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     '    val textFormats = arrayOf("text/*", "application/octet-stream")',
+     '''    val madladStatus by MadladOffline.status.collectAsStateWithLifecycle()
+    var madladInstalled by remember { mutableStateOf(MadladOffline.isInstalled(context)) }
+    var madladEnabled by remember { mutableStateOf(MadladOffline.enabled(context)) }
+    val importMadlad = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) transfer {
+            MadladOffline.importPack(context, uri)
+            madladInstalled = true
+            "MADLAD 已安装"
+        }
+    }
+    val textFormats = arrayOf("text/*", "application/octet-stream")''')
+edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
+     '            if (tab == 2) item(key = "local_translation_resources") {',
+     '''            if (tab == 2) item(key = "madlad_translation_model") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val canChange = !backupBusy && !isCapturing
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("MADLAD-400 3B int4", style = MaterialTheme.typography.titleSmall)
+                            Text("西语→中文 · 确认字幕增强 · 模型包约 1.48 GB",
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                        Switch(checked = madladEnabled, enabled = canChange && madladInstalled,
+                            onCheckedChange = { checked ->
+                                transfer {
+                                    MadladOffline.setEnabled(context, checked)
+                                    madladEnabled = checked
+                                    if (checked) "已启用 MADLAD" else "已停用 MADLAD"
+                                }
+                            })
+                    }
+                    if (madladInstalled) {
+                        TextButton(enabled = canChange, onClick = {
+                            transfer {
+                                MadladOffline.remove(context)
+                                madladInstalled = false
+                                madladEnabled = false
+                                "已删除 MADLAD 的应用内副本"
+                            }
+                        }) { Text("移除模型") }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = canChange, onClick = {
+                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(MadladOffline.DOWNLOAD))
+                                runCatching { context.startActivity(intent) }
+                                    .onFailure { backupMessage = "无法打开下载页面" }
+                            }) { Text("下载模型包") }
+                            OutlinedButton(enabled = canChange, onClick = {
+                                importMadlad.launch(arrayOf("application/zip", "application/octet-stream"))
+                            }) { Text("导入模型包") }
+                        }
+                    }
+                    if (madladStatus.isNotBlank()) Text(madladStatus, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (tab == 2) item(key = "local_translation_resources") {''')
+
+edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.madlad"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32001')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.0-madlad"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
      '<string name="app_name">Tralive 流式实验版</string>')

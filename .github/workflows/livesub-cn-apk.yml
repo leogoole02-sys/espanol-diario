@@ -1,9 +1,9 @@
-name: Build Tralive v3.1 shared-PCM Moonshine streaming APK
+name: Build Tralive MADLAD Android experiment
 
 on:
   workflow_dispatch:
   push:
-    branches: [tralive-v3-moonshine-streaming-probe, tralive-v3-offline-phrase-resources]
+    branches: [tralive-v3-madlad-android]
 
 permissions:
   contents: read
@@ -38,12 +38,19 @@ jobs:
           python3 patch_tralive_light_audio.py upstream
           python3 patch_tralive_audio_diagnostics.py upstream
           python3 patch_moonshine_streaming.py upstream
+      - name: Install the checked MADLAD tokenizer
+        working-directory: upstream
+        run: |
+          mkdir -p app/src/main/assets
+          path=app/src/main/assets/madlad-google-tokenizer.json
+          curl --fail --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 --output "$path" https://huggingface.co/google/madlad400-3b-mt/resolve/fa184c675da0b5c9e1c8694fccd4e12e2d422094/tokenizer.json
+          echo "a2799ccc696b752ba00c34f58726bfe253a04921ceb6cfc620400f560474790b  $path" | sha256sum --check
       - name: Package complete modified source
         run: zip -qr Tralive-dual-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: Publish source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v3.1-streaming-source
+          name: Tralive-v3.2-madlad-source
           path: Tralive-dual-source.zip
           retention-days: 14
       - name: Build APK
@@ -60,7 +67,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           unzip -tq "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app.tralive.stream/) exit 1 }'
+          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app.tralive.madlad/) exit 1 }'
           python3 - "$apk" <<'PY'
           import sys
           from zipfile import ZipFile
@@ -75,7 +82,7 @@ jobs:
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v3.1-streaming-apk
+          name: Tralive-v3.2-madlad-experimental-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -96,22 +103,3 @@ jobs:
           disable-animations: true
           script: cd upstream && ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.example.NativeRecognizerLoadTest
 
-  tatoeba-es-zh:
-    name: Build attributed Spanish–Chinese Tatoeba index
-    if: github.ref_name == 'tralive-v3-offline-phrase-resources'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Retrieve Tatoeba's detailed sentences and links
-        run: |
-          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 240 --output sentences_detailed.tar.bz2 https://downloads.tatoeba.org/exports/sentences_detailed.tar.bz2
-          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 240 --output links.tar.bz2 https://downloads.tatoeba.org/exports/links.tar.bz2
-      - name: Build Spanish–Chinese phrase pack
-        run: python3 scripts/build_tralive_tatoeba.py --sentences sentences_detailed.tar.bz2 --links links.tar.bz2 --output tatoeba-es-zh.tsv
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-Tatoeba-es-zh
-          path: tatoeba-es-zh.tsv
-          if-no-files-found: error
-          retention-days: 14

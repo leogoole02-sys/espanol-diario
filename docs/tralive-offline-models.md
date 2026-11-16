@@ -51,3 +51,9 @@
 ```sh
 python3 scripts/build_tralive_tatoeba.py --sentences sentences_detailed.tar.bz2 --links links.tar.bz2 --output tatoeba-es-zh.tsv
 ```
+
+## Android MADLAD 实验版
+
+v3.2.0 实验包使用独立包名 app.tralive.madlad，可以保留已经安装的 Tralive 及课堂记录。模型中心的翻译包页下载并导入 Madlad.zip。原始压缩包可留在共享目录，后续换包可继续使用该下载文件。导入会核验发布资产的 SHA-256，并在安装阶段解包本版本的四个图。关闭 MADLAD 会释放会话，模型仍保存在手机上。
+
+实验版在西语确认字幕上运行 MADLAD，已有词句精确匹配优先，其他语言和草稿使用现有翻译流程。MADLAD 默认关闭，首次加载检查系统可用内存并预留约 3 GiB。此值来自云端 CPU 验证的约 2.3 GiB 进程峰值，真机测量后再校准。Android 构建使用单份 ONNX Runtime 1.30.0，并在同一进程检查 Sherpa、Moonshine 和分词器的初始化。大模型权重独立下载。
