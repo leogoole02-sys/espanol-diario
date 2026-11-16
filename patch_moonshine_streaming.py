@@ -23,7 +23,7 @@ edit("app/build.gradle.kts","  implementation(libs.sherpa.onnx)",
      "  implementation(libs.sherpa.onnx)\n  implementation(libs.moonshine.voice)")
 p="app/src/main/java/com/example/data/SettingsRepository.kt"
 edit(p,'    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review',
-       '    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review\n    val isMoonshineStreamingCompareEnabled: Boolean = false')
+       '    val isDualSpanishEnabled: Boolean = true, // Kroko real-time + Moonshine sentence review\n    val isMoonshineStreamingCompareEnabled: Boolean = false,')
 edit(p,'        val KEY_DUAL_SPANISH = booleanPreferencesKey("pref_dual_es_asr")',
        '        val KEY_DUAL_SPANISH = booleanPreferencesKey("pref_dual_es_asr")\n        val KEY_MOONSHINE_COMPARE = booleanPreferencesKey("pref_moonshine_stream_compare")')
 edit(p,'            isDualSpanishEnabled = preferences[PreferencesKeys.KEY_DUAL_SPANISH] ?: d.isDualSpanishEnabled,',
@@ -56,6 +56,7 @@ edit(p,'            ChoiceSetting(\n                title = "麦克风采集模�
             ChoiceSetting(
                 title = "麦克风采集模式",''')
 p="app/src/main/java/com/example/ui/ModelManagementScreen.kt"
+edit(p,"import androidx.lifecycle.compose.collectAsStateWithLifecycle", "import androidx.lifecycle.compose.collectAsStateWithLifecycle\nimport kotlinx.coroutines.launch")
 edit(p,"    val context = LocalContext.current",
 '''    val context = LocalContext.current
     val moonshineStatus by com.example.asr.MoonshineStreamingProbe.installStatus.collectAsStateWithLifecycle()
@@ -92,6 +93,10 @@ s=s[:idx]+'''            item(key = "moonshine_streaming_es") {
             }
 '''+s[idx:]
 file.write_text(s,encoding="utf-8")
+# Two AARs ship libonnxruntime.so; use one copy for the experimental build.
+# Confirm native ABI compatibility on device before treating both engines as stable.
+edit("app/build.gradle.kts","      useLegacyPackaging = true",
+     "      useLegacyPackaging = true\n      pickFirsts.add(\"**/libonnxruntime.so\")")
 edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.stream"')
 edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 31001')
 edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.1-streaming"')
