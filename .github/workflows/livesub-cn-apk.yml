@@ -1,9 +1,9 @@
-name: Build Tralive 2.0 Dual Spanish ASR APK
+name: Build Tralive 2.0 Lite Models + Xiaomi Audio APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [tralive-dual-asr]
+    branches: [tralive-compact-models-audio]
 
 permissions:
   contents: read
@@ -35,31 +35,13 @@ jobs:
           python3 patch_tralive_2.py upstream
           python3 patch_tralive_bundled_models.py upstream
           python3 patch_tralive_dual_asr.py upstream
-      - name: Download validated Spanish ASR models
-        run: |
-          set -euo pipefail
-          DIR="upstream/app/src/main/assets/model_packs"
-          mkdir -p "$DIR"
-          curl -fsSL --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 900 -o "$DIR/kroko_es.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06.tar.bz2"
-          echo "31b2230a95d23290b308b393da930015a4b2105cb3abb9367aed35f7fcf29cf1  $DIR/kroko_es.tar.bz2" | sha256sum --check
-          curl -fsSL --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 900 -o "$DIR/moonshine_es.tar.bz2" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-es-quantized-2026-02-27.tar.bz2"
-          test "$(stat -c%s "$DIR/moonshine_es.tar.bz2")" -eq 50846902
-          tar -tjf "$DIR/moonshine_es.tar.bz2" > /tmp/moonshine-files.txt
-          grep -q "encoder_model.ort" /tmp/moonshine-files.txt
-          grep -q "decoder_model_merged.ort" /tmp/moonshine-files.txt
-          grep -q "tokens.txt" /tmp/moonshine-files.txt
-          LICENSE_PATH="$(grep -E '/LICENSE$' /tmp/moonshine-files.txt | head -n 1)"
-          test -n "$LICENSE_PATH"
-          tar -xOjf "$DIR/moonshine_es.tar.bz2" "$LICENSE_PATH" > "$DIR/MOONSHINE_LICENSE.txt"
-          test -s "$DIR/MOONSHINE_LICENSE.txt"
-          curl -fsSL --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 180 -o "$DIR/silero_vad.onnx" "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
-          test "$(stat -c%s "$DIR/silero_vad.onnx")" -gt 100000
+          python3 patch_tralive_light_audio.py upstream
       - name: Package complete modified source
         run: zip -qr Tralive-dual-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
       - name: Publish source artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v2.0-dual-source
+          name: Tralive-v2.0-lite-source
           path: Tralive-dual-source.zip
           retention-days: 14
       - name: Build APK
@@ -70,7 +52,7 @@ jobs:
       - name: Publish APK
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-v2.0-dual-apk
+          name: Tralive-v2.0-lite-apk
           path: upstream/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
