@@ -3,7 +3,7 @@ name: 编译 Tralive 2.0 双模型复核版 APK
 on:
   workflow_dispatch:
   push:
-    branches: [livesub-cn-apk]
+    branches: [tralive-dual-asr]
 
 permissions:
   contents: read
@@ -49,6 +49,43 @@ jobs:
             --output upstream/app/src/main/assets/model_packs/moonshine_es.tar.bz2 \
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-base-es-quantized-2026-02-27.tar.bz2"
           test "$(stat -c%s upstream/app/src/main/assets/model_packs/moonshine_es.tar.bz2)" -eq 50846902
+          tar -tjf upstream/app/src/main/assets/model_packs/moonshine_es.tar.bz2 > /tmp/moonshine-files.txt
+          grep -q 'encoder_model.ort' /tmp/moonshine-files.txt
+          grep -q 'decoder_model_merged.ort' /tmp/moonshine-files.txt
+          grep -q 'tokens.txt' /tmp/moonshine-files.txt
+          LICENSE_PATH="$(grep '/LICENSE
+          curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 180 \
+            --output upstream/app/src/main/assets/model_packs/silero_vad.onnx \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+          test "$(stat -c%s upstream/app/src/main/assets/model_packs/silero_vad.onnx)" -gt 100000
+      - name: 打包完整中文修改后源码
+        run: zip -qr LiveSub-CN-full-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
+      - name: 上传完整源码（不依赖编译是否成功）
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-v2.0-dual-source
+          path: LiveSub-CN-full-source.zip
+          retention-days: 14
+      - name: 构建安卓 APK
+        working-directory: upstream
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:assembleDebug
+      - name: 发布可下载 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-v2.0-dual-apk
+          path: upstream/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: 运行单元测试
+        if: success()
+        working-directory: upstream
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+ /tmp/moonshine-files.txt | head -1)"
+          test -n "$LICENSE_PATH"
+          tar -xOjf upstream/app/src/main/assets/model_packs/moonshine_es.tar.bz2 "$LICENSE_PATH" > upstream/app/src/main/assets/model_packs/MOONSHINE_LICENSE.txt
+          test -s upstream/app/src/main/assets/model_packs/MOONSHINE_LICENSE.txt
           curl --fail --location --retry 4 --retry-delay 5 --connect-timeout 30 --max-time 180 \
             --output upstream/app/src/main/assets/model_packs/silero_vad.onnx \
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
