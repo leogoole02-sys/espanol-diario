@@ -18,6 +18,7 @@ internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
     private val environment = OrtEnvironment.getEnvironment()
     private val opened = mutableListOf<OrtSession>()
     private val tokenizer = NativeSentencePiece(tokenizerFile)
+    private val endOfSentence: Long
     private val embed: OrtSession
     private val encoder: OrtSession
     private val decoder: OrtSession
@@ -29,6 +30,8 @@ internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
 
     init {
         try {
+            endOfSentence = tokenizer.endOfSentenceId().toLong()
+            check(endOfSentence >= 0) { "MADLAD tokenizer is missing an end-of-sentence token" }
             embed = open(File(model, "madlad_embed_8bit.onnx"))
             encoder = open(File(model, "Int4Acc4/madlad_encoder_4bit.onnx"))
             decoder = open(File(model, "Int4Acc4/madlad_decoder_4bit.onnx"))
@@ -61,7 +64,7 @@ internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
         val encoded = tokenizer.encode("<2zh> $text")
         if (encoded.isEmpty() || encoded.size > 128) return null
         val length = encoded.size + 1
-        val allIds = encoded + 1L
+        val allIds = encoded + endOfSentence
         val fixed = tokens(allIds).use { source ->
             mask(length, encoderMaskIsInt).use { attention ->
                 embed.run(mapOf("input_ids" to source)).use { embedding ->
@@ -119,7 +122,7 @@ internal class MadladEngine(model: File, tokenizerFile: File) : Closeable {
                 for (index in 1 until logits.limit()) {
                     if (logits.get(index) > logits.get(best)) best = index
                 }
-                if (best == 1) return tokenizer.decode(output.toLongArray()).takeIf { it.isNotBlank() }
+                if (best.toLong() == endOfSentence) return tokenizer.decode(output.toLongArray()).takeIf { it.isNotBlank() }
                 input = best.toLong()
                 output += input
             }

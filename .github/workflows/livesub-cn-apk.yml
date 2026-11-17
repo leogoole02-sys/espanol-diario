@@ -91,7 +91,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           unzip -tq "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app.tralive.madlad/) exit 1 }'
+          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app.tralive.madlad.repair/) exit 1 }'
           python3 - "$apk" <<'PY'
           import sys
           from zipfile import ZipFile
@@ -148,7 +148,7 @@ jobs:
           set -euo pipefail
           adb install app/*.apk
           adb install instrumented/*.apk
-          adb shell am instrument -w -e class com.example.NativeRecognizerLoadTest app.tralive.madlad.test/androidx.test.runner.AndroidJUnitRunner | tee smoke-result.txt
+          adb shell am instrument -w -e class com.example.NativeRecognizerLoadTest app.tralive.madlad.repair.test/androidx.test.runner.AndroidJUnitRunner | tee smoke-result.txt
           grep -F 'OK (1 test)' smoke-result.txt
           BASH
       - name: Smoke-test native libraries on the installed APK
@@ -161,3 +161,54 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           script: bash "$RUNNER_TEMP/tralive-native.sh"
+
+  offline-android-inference:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tralive-v3.2-madlad-experimental-apk
+          path: app
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tralive-native-test-apk
+          path: instrumented
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Create instrumented test entry point
+        run: |
+          cat > "$RUNNER_TEMP/tralive-inference.sh" <<'BASH'
+          set -euo pipefail
+          adb install app/*.apk
+          adb install instrumented/*.apk
+          adb shell run-as app.tralive.madlad.repair mkdir -p cache
+          url=https://github.com/niedev/OnnxModelsEnhancer/releases/download/v1.0.0-beta/Madlad.zip
+          for attempt in 1 2 3; do
+            if curl --fail --location --connect-timeout 15 --max-time 300 "$url" |
+                adb shell -T "run-as app.tralive.madlad.repair sh -c 'cat > cache/Tralive-Madlad.zip'"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+          done
+          adb logcat -c
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell am instrument -w -e class com.example.MadladAndroidInferenceTest app.tralive.madlad.repair.test/androidx.test.runner.AndroidJUnitRunner | tee inference-result.txt
+          adb logcat -d -s TraliveModelCheck MadladOffline AndroidRuntime
+          grep -F 'OK (1 test)' inference-result.txt
+          BASH
+      - name: Run MADLAD in a disconnected Android process
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: aosp_atd
+          arch: x86_64
+          disk-size: 6700M
+          ram-size: 5000M
+          emulator-boot-timeout: 300
+          script: bash "$RUNNER_TEMP/tralive-inference.sh"

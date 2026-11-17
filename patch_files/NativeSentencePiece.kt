@@ -17,6 +17,8 @@ class NativeSentencePiece(file: File) : Closeable {
         return String(decodeNative(handle, encoded), Charsets.UTF_8)
     }
 
+    fun endOfSentenceId(): Int = endOfSentenceNative(handle)
+
     override fun close() {
         if (handle == 0L) return
         closeNative(handle)
@@ -26,6 +28,7 @@ class NativeSentencePiece(file: File) : Closeable {
     private external fun createNative(path: String): Long
     private external fun encodeNative(handle: Long, text: ByteArray): IntArray
     private external fun decodeNative(handle: Long, ids: IntArray): ByteArray
+    private external fun endOfSentenceNative(handle: Long): Int
     private external fun closeNative(handle: Long)
 
     companion object {

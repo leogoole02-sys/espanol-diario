@@ -27,6 +27,7 @@ class NativeRecognizerLoadTest {
                 fixture.outputStream().use { asset.copyTo(it) }
             }
             NativeSentencePiece(fixture).use { tokenizer ->
+                assertTrue("The pinned MADLAD tokenizer must expose EOS ID 2", tokenizer.endOfSentenceId() == 2)
                 val ids = tokenizer.encode("<2zh> La clase empieza a las cuatro.")
                 assertTrue(ids.isNotEmpty())
                 assertTrue(tokenizer.decode(ids).contains("clase"))

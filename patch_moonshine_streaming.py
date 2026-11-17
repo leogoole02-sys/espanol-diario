@@ -104,8 +104,9 @@ backup_source = root / "app/src/main/java/com/example/asr/SpeechModelBackup.kt"
 backup_source.write_text((Path(__file__).resolve().parent / "patch_files" / "SpeechModelBackup.kt").read_text(encoding="utf-8"), encoding="utf-8")
 backup_test = root / "app/src/test/java/com/example/SpeechModelBackupTest.kt"
 backup_test.write_text((Path(__file__).resolve().parent / "patch_files" / "SpeechModelBackupTest.kt").read_text(encoding="utf-8"), encoding="utf-8")
-smoke_test = root / "app/src/androidTest/java/com/example/NativeRecognizerLoadTest.kt"
-smoke_test.write_text((Path(__file__).resolve().parent / "patch_files" / "NativeRecognizerLoadTest.kt").read_text(encoding="utf-8"), encoding="utf-8")
+for test_name in ("NativeRecognizerLoadTest.kt", "MadladAndroidInferenceTest.kt"):
+    test = root / "app/src/androidTest/java/com/example" / test_name
+    test.write_text((Path(__file__).resolve().parent / "patch_files" / test_name).read_text(encoding="utf-8"), encoding="utf-8")
 manager = "app/src/main/java/com/example/asr/ModelManager.kt"
 edit(manager, "import android.content.Context", "import android.content.Context\nimport kotlinx.coroutines.sync.Mutex\nimport kotlinx.coroutines.sync.withLock")
 edit(manager, '    private val _activeDownloadId = MutableStateFlow<String?>(null)', '''    private val portableFileLock = Mutex()
@@ -345,13 +346,13 @@ edit("app/src/main/java/com/example/ui/ModelManagementScreen.kt",
             }
             if (tab == 2) item(key = "local_translation_resources") {''')
 
-edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.madlad"')
-edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32004')
-edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.3-madlad"')
+edit("app/build.gradle.kts",'applicationId = "app.tralive.diag"','applicationId = "app.tralive.madlad.repair"')
+edit("app/build.gradle.kts",'versionCode = 30001','versionCode = 32005')
+edit("app/build.gradle.kts",'versionName = "3.0-diagnostics"','versionName = "3.2.4-madlad"')
 edit("app/src/main/res/values/strings.xml",
      '<string name="app_name">Tralive v3 诊断版</string>',
-     '<string name="app_name">Tralive MADLAD 实验版</string>')
+     '<string name="app_name">Tralive MADLAD 修复版</string>')
 edit("app/src/test/java/com/example/ExampleRobolectricTest.kt",
      'assertEquals("Tralive v3 诊断版", appName)',
-     'assertEquals("Tralive MADLAD 实验版", appName)')
+     'assertEquals("Tralive MADLAD 修复版", appName)')
 print("Moonshine shared-PCM stream comparison integrated.")

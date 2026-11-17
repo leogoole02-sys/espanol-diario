@@ -87,6 +87,16 @@ Java_com_example_translate_NativeSentencePiece_decodeNative(JNIEnv* env, jobject
   }
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_com_example_translate_NativeSentencePiece_endOfSentenceNative(JNIEnv* env, jobject, jlong handle) {
+  try {
+    return processor(handle)->eos_id();
+  } catch (const std::exception& error) {
+    throw_java(env, error.what());
+    return -1;
+  }
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_translate_NativeSentencePiece_closeNative(JNIEnv*, jobject, jlong handle) {
   delete reinterpret_cast<sentencepiece::SentencePieceProcessor*>(handle);
