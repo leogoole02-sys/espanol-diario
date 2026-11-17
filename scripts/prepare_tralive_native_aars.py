@@ -81,12 +81,13 @@ def prepare(vendor, runtime, output, replacement, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--sherpa-aar", type=Path, help="Use a source-built Sherpa AAR with its own pinned runtime.")
     args = parser.parse_args()
     args.destination.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as temporary:
         work = Path(temporary)
-        sherpa = download("com.bihe0832.android", "lib-sherpa-onnx", "8.6.10", work)
-        sherpa_ort = download("com.bihe0832.android", "lib-onnx", "8.5.4", work)
+        sherpa = args.sherpa_aar or download("com.bihe0832.android", "lib-sherpa-onnx", "8.6.10", work)
+        sherpa_ort = args.sherpa_aar or download("com.bihe0832.android", "lib-onnx", "8.5.4", work)
         moonshine = download("ai.moonshine", "moonshine-voice", "0.1.6", work)
         prepare(sherpa, sherpa_ort, args.destination / "tralive-sherpa.aar", "libtralive_sherpa_ort.so", work)
         prepare(moonshine, moonshine, args.destination / "tralive-moonshine.aar", "libtralive_moonshine_ort.so", work)
