@@ -39,6 +39,17 @@ replace(models, '        val model = availableModels.firstOrNull { it.id == cras
         }
         val model = availableModels.firstOrNull { it.id == crashedId } ?: return null
 ''')
+replace(models, '    val languageHints: List<String> = emptyList()\n)', '''    val languageHints: List<String> = emptyList()
+) {
+    val importOnly: Boolean get() = downloadUrl.isBlank()
+}''')
+replace(models, '    suspend fun downloadModel(model: AsrModelConfig = _selectedModel.value) = withContext(Dispatchers.IO) {',
+        '''    suspend fun downloadModel(model: AsrModelConfig = _selectedModel.value) = withContext(Dispatchers.IO) {
+        if (model.importOnly) {
+            _lastDownloadId.value = model.id
+            _downloadState.value = ModelDownloadState.Error("请在模型管理中导入此模型的 ZIP")
+            return@withContext
+        }''')
 engine = source / "asr/SpeechRecognizerEngine.kt"
 replace(engine, 'featConfig = FeatureConfig(sampleRate = 16000, featureDim = 80),',
         'featConfig = FeatureConfig(sampleRate = 16000, featureDim = if (resolved.modelId == ModelManager.NEMOTRON_ES_ID) 128 else 80),')
@@ -120,18 +131,18 @@ replace(screen, '''                    downloadBlocked = activeDownloadId != nul
                 '''                    downloadBlocked = backupBusy || (activeDownloadId != null && !isDownloading) ||
                         (isCapturing && model.id == ModelManager.NEMOTRON_ES_ID),''')
 replace(screen, '''                    onDownload = { viewModel.downloadAsrModel(model) },''', '''                    onDownload = {
-                        if (model.id == ModelManager.NEMOTRON_ES_ID) {
+                        if (model.importOnly) {
                             importModels.launch(arrayOf("application/zip", "application/octet-stream"))
                         } else {
                             viewModel.downloadAsrModel(model)
                         }
                     },''')
 replace(screen, '''                        "${compactSize(model.totalSizeBytes / (1024L * 1024L))} 下载 · ${model.memoryMb}MB 内存",''',
-                '''                        if (model.id == ModelManager.NEMOTRON_ES_ID) "导入模型包 · 西语"
+                '''                        if (model.importOnly) "导入模型包 · 西语"
                         else "${compactSize(model.totalSizeBytes / (1024L * 1024L))} 下载 · ${model.memoryMb}MB 内存",''')
 replace(screen, '''modifier = Modifier.height(36.dp).testTag("download_asr_${model.id}")) { Text("下载") }''',
                 '''modifier = Modifier.height(36.dp).testTag("download_asr_${model.id}")) {
-                        Text(if (model.id == ModelManager.NEMOTRON_ES_ID) "导入" else "下载")
+                        Text(if (model.importOnly) "导入" else "下载")
                     }''')
 replace(screen, '''Kroko 实时字幕＋Moonshine 句子复核，两者均需下载；Whisper 供单独对比。''',
                 '''可选 Kroko 或 Nemotron 生成西语字幕。Nemotron 需导入独立模型包。''')
@@ -147,6 +158,20 @@ replace(gradle, 'versionName = "3.2.4-madlad"', 'versionName = "3.3.0-nemotron-t
 replace(gradle, 'listOf("arm64-v8a", "armeabi-v7a", "x86_64")', 'listOf("arm64-v8a", "x86_64")')
 strings = root / "app/src/main/res/values/strings.xml"
 replace(strings, '<string name="app_name">Tralive MADLAD 修复版</string>', '<string name="app_name">Tralive Nemotron 测试版</string>')
+tests = root / "app/src/test/java/com/example"
+replace(tests / "ModelSelectionTest.kt",
+        "        val streaming = manager.modelsFor(com.example.asr.RecognitionMode.SPEED)",
+        '''        val streaming = manager.modelsFor(com.example.asr.RecognitionMode.SPEED).filterNot { it.importOnly }
+        val imported = manager.availableModels.filter { it.importOnly }
+        assertEquals(listOf(ModelManager.NEMOTRON_ES_ID), imported.map { it.id })
+        assertEquals("es", imported.single().languageCode)
+        assertEquals(com.example.asr.RecognitionMode.SPEED, imported.single().mode)''')
+replace(tests / "ModelSelectionTest.kt",
+        "manager.availableModels.all { it.downloadUrl.startsWith(ModelManager.RELEASE_URL) }",
+        "manager.availableModels.filterNot { it.importOnly }.all { it.downloadUrl.startsWith(ModelManager.RELEASE_URL) }")
+replace(tests / "OfflineFallbackAndCatalogTest.kt",
+        'models.all { it.downloadUrl.startsWith("https://") }',
+        'models.filterNot { it.importOnly }.all { it.downloadUrl.startsWith("https://") }')
 for test in (root / "app/src").rglob("*.kt"):
     if "test" not in test.relative_to(root).parts and "androidTest" not in test.relative_to(root).parts:
         continue

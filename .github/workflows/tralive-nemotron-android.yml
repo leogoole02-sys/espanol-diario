@@ -62,6 +62,17 @@ jobs:
             done
             install -Dm644 "$reuse/tralive-sherpa.aar" upstream/app/libs/tralive-sherpa.aar
             install -Dm644 "$reuse/tralive-moonshine.aar" upstream/app/libs/tralive-moonshine.aar
+            for abi in arm64-v8a x86_64; do
+              file="app/src/main/jniLibs/$abi/libtralive_sentencepiece.so"
+              mkdir -p "upstream/${file%/*}"
+              unzip -p "$reuse/Tralive-dual-source.zip" "upstream/$file" > "upstream/$file"
+              test -s "upstream/$file"
+            done
+            for asset in madlad-sentencepiece.model madlad-tokenizer-NOTICE.txt sentencepiece-LICENSE.txt; do
+              mkdir -p upstream/app/src/main/assets
+              unzip -p "$reuse/Tralive-dual-source.zip" "upstream/app/src/main/assets/$asset" > "upstream/app/src/main/assets/$asset"
+              test -s "upstream/app/src/main/assets/$asset"
+            done
           fi
       - name: Build and isolate Android runtimes if the cached artifacts are unavailable
         run: |
@@ -75,6 +86,10 @@ jobs:
           python3 scripts/prepare_tralive_native_aars.py upstream/app/libs --sherpa-aar "$RUNNER_TEMP/sherpa-nemotron.aar"
       - name: Build the 16 KiB aligned SentencePiece tokenizer
         run: |
+          if test -s upstream/app/src/main/jniLibs/arm64-v8a/libtralive_sentencepiece.so &&
+              test -s upstream/app/src/main/jniLibs/x86_64/libtralive_sentencepiece.so; then
+            exit 0
+          fi
           ndk_root="${ANDROID_NDK_LATEST_HOME:-$ANDROID_HOME/ndk/28.2.13676358}"
           if [ ! -f "$ndk_root/build/cmake/android.toolchain.cmake" ]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
@@ -95,6 +110,10 @@ jobs:
       - name: Install the pinned tokenizer compatibility fixture
         working-directory: upstream
         run: |
+          if test -s app/src/main/assets/madlad-sentencepiece.model &&
+              test -s app/src/main/assets/madlad-tokenizer-NOTICE.txt; then
+            exit 0
+          fi
           url=https://huggingface.co/google/madlad400-3b-mt/resolve/fa184c675da0b5c9e1c8694fccd4e12e2d422094/spiece.model
           curl --fail --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 --output app/src/main/assets/madlad-sentencepiece.model "$url"
           sha256sum app/src/main/assets/madlad-sentencepiece.model
