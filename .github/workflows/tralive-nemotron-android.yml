@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   android:
@@ -39,12 +40,36 @@ jobs:
           python3 patch_tralive_audio_diagnostics.py upstream
           python3 patch_moonshine_streaming.py upstream
           python3 patch_tralive_nemotron.py upstream
-      - name: Build Nemotron-capable Sherpa runtime
+      - name: Reuse packaged runtime from the matching native build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          reuse="$RUNNER_TEMP/tralive-nemotron-cache"
+          mkdir -p "$reuse"
+          for attempt in {1..15}; do
+            if gh run download 44109469594 --repo "$GITHUB_REPOSITORY" --name Tralive-Nemotron-source --dir "$reuse"; then
+              break
+            fi
+            if [[ "$(gh run view 44109469594 --repo "$GITHUB_REPOSITORY" --json status --jq .status)" == "completed" ]]; then
+              break
+            fi
+            sleep 20
+          done
+          if test -s "$reuse/Tralive-dual-source.zip"; then
+            for name in tralive-sherpa.aar tralive-moonshine.aar; do
+              unzip -p "$reuse/Tralive-dual-source.zip" "upstream/app/libs/$name" > "$reuse/$name"
+              unzip -tq "$reuse/$name"
+            done
+            install -Dm644 "$reuse/tralive-sherpa.aar" upstream/app/libs/tralive-sherpa.aar
+            install -Dm644 "$reuse/tralive-moonshine.aar" upstream/app/libs/tralive-moonshine.aar
+          fi
+      - name: Build and isolate Android runtimes if the cached artifacts are unavailable
+        run: |
+          if test -s upstream/app/libs/tralive-sherpa.aar && test -s upstream/app/libs/tralive-moonshine.aar; then
+            exit 0
+          fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358'
           bash scripts/build_nemotron_android_runtime.sh "$RUNNER_TEMP/sherpa-nemotron.aar"
-      - name: Prepare separately linked ASR runtimes
-        run: |
           sudo apt-get update
           sudo apt-get install -y patchelf
           python3 scripts/prepare_tralive_native_aars.py upstream/app/libs --sherpa-aar "$RUNNER_TEMP/sherpa-nemotron.aar"

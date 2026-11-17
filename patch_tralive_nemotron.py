@@ -18,7 +18,7 @@ replace(models, '        AsrModelConfig(\n            id = "kroko_fr",', '''    
             name = "Nemotron 西语 INT8",
             languageCode = "es",
             languages = listOf("Spanish"),
-            description = "NVIDIA Nemotron Labs Unified ASR 0.6B。边说边出西语字幕，语言提示为西班牙西语。请导入单独提供的模型 ZIP。",
+            description = "NVIDIA Nemotron Labs Unified ASR 0.6B。边说边出西语字幕，语言提示为西语。请导入单独提供的模型 ZIP。",
             downloadUrl = "",
             totalSizeBytes = 0L,
             memoryMb = 900,
@@ -55,7 +55,7 @@ replace(engine, '''                val recognizer = loadNative(resolved.modelId)
 replace(engine, '''    private fun finishUtterance(recognizer: OnlineRecognizer, stream: OnlineStream, now: Long): OnlineStream {''', '''    private fun createOnlineStream(recognizer: OnlineRecognizer, modelId: String?): OnlineStream {
         val stream = recognizer.createStream()
         try {
-            if (modelId == ModelManager.NEMOTRON_ES_ID) stream.setOption("language", "es-ES")
+            if (modelId == ModelManager.NEMOTRON_ES_ID) stream.setOption("language", "es")
         } catch (t: Throwable) {
             stream.release()
             throw t
@@ -127,7 +127,7 @@ replace(screen, '''                    onDownload = { viewModel.downloadAsrModel
                         }
                     },''')
 replace(screen, '''                        "${compactSize(model.totalSizeBytes / (1024L * 1024L))} 下载 · ${model.memoryMb}MB 内存",''',
-                '''                        if (model.id == ModelManager.NEMOTRON_ES_ID) "导入模型包 · 西班牙西语"
+                '''                        if (model.id == ModelManager.NEMOTRON_ES_ID) "导入模型包 · 西语"
                         else "${compactSize(model.totalSizeBytes / (1024L * 1024L))} 下载 · ${model.memoryMb}MB 内存",''')
 replace(screen, '''modifier = Modifier.height(36.dp).testTag("download_asr_${model.id}")) { Text("下载") }''',
                 '''modifier = Modifier.height(36.dp).testTag("download_asr_${model.id}")) {
