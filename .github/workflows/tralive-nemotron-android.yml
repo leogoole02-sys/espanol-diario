@@ -150,6 +150,14 @@ jobs:
       - name: Assemble instrumented test APK
         working-directory: upstream
         run: ./gradlew --no-daemon :app:assembleDebugAndroidTest
+      - name: Publish verified trial APK
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-Nemotron-trial-apk
+          path: upstream/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
       - name: Get the verified official Spanish streaming model
         run: |
           file=sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11.tar.bz2
@@ -157,6 +165,7 @@ jobs:
           echo "adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3  $RUNNER_TEMP/model.tar.bz2" | sha256sum --check
           mkdir "$RUNNER_TEMP/nemotron35"
           tar -xjf "$RUNNER_TEMP/model.tar.bz2" -C "$RUNNER_TEMP/nemotron35" --strip-components=1
+          rm "$RUNNER_TEMP/model.tar.bz2"
           if ! command -v ffmpeg >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y ffmpeg
@@ -192,16 +201,8 @@ jobs:
           api-level: 30
           target: aosp_atd
           arch: x86_64
-          disk-size: 4096M
+          disk-size: 2300M
           ram-size: 4096M
           emulator-boot-timeout: 300
           disable-animations: true
           script: bash "$RUNNER_TEMP/tralive-native.sh"
-      - name: Publish verified trial APK
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-Nemotron-trial-apk
-          path: upstream/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
