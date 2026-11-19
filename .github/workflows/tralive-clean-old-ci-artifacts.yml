@@ -1,0 +1,33 @@
+name: Remove superseded Tralive test artifacts
+
+on:
+  push:
+    branches: [tralive-clean-old-ci-artifacts]
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete only the selected failed-run artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while read -r artifact run name; do
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq ".artifacts[] | select(.id == $artifact) | .name")
+            if [ -z "$found" ]; then
+              echo "$artifact already absent"
+              continue
+            fi
+            test "$found" = "$name"
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact"
+            echo "Removed $name ($artifact) from run $run"
+          done <<'ARTIFACTS'
+          14306600679 44032728438 madlad-test-app
+          14306720246 44032728438 madlad-full-instrumentation
+          14341377767 44111706720 Tralive-Nemotron-source
+          ARTIFACTS
