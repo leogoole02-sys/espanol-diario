@@ -395,7 +395,7 @@ index d5687a7..73f8b23 100644
   * Runs [translate] with a time limit. On timeout or error, uses [fallback] if it returns text.
   * Returns the text to show (null if nothing is available) and what kind of result it is.
 diff --git a/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt b/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt
-index d531e8d..5e803d7 100644
+index d531e8d..e2d67b8 100644
 --- a/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt
 +++ b/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt
 @@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
@@ -406,14 +406,15 @@ index d531e8d..5e803d7 100644
  import kotlinx.coroutines.flow.first
  import kotlinx.coroutines.runBlocking
  import org.junit.After
-@@ -64,4 +65,24 @@ class TranscriptDatabaseMigrationTest {
+@@ -64,4 +65,27 @@ class TranscriptDatabaseMigrationTest {
              db.close()
          }
      }
 +
 +    @Test
 +    fun `enhancement updates its saved sentence in place`() = runBlocking {
-+        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build().use { db ->
++        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
++        try {
 +            val dao = db.transcriptDao()
 +            val original = TranscriptEntity(originalText = "plan de empresa", translatedText = "企业方案",
 +                sourceLanguage = "es", targetLanguage = "zh", timestamp = 1000)
@@ -428,6 +429,8 @@ index d531e8d..5e803d7 100644
 +            dao.deleteById(firstId)
 +            dao.updateTranslation(firstId, "商业计划")
 +            assertEquals(listOf(secondId), dao.getAllForExport().map { it.id })
++        } finally {
++            db.close()
 +        }
 +    }
  }
