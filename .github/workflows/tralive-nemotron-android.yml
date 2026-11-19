@@ -119,14 +119,6 @@ jobs:
           curl --fail --location --retry 4 --retry-all-errors --connect-timeout 15 --max-time 120 --output app/src/main/assets/madlad-sentencepiece.model "$url"
           sha256sum app/src/main/assets/madlad-sentencepiece.model
           printf '%s\n' 'MADLAD-400 SentencePiece model from Google under Apache-2.0.' 'Source: https://huggingface.co/google/madlad400-3b-mt/tree/fa184c675da0b5c9e1c8694fccd4e12e2d422094' > app/src/main/assets/madlad-tokenizer-NOTICE.txt
-      - name: Package complete modified source
-        run: zip -qr Tralive-dual-source.zip upstream -x "upstream/.git/*" "upstream/.gradle/*" "upstream/app/build/*"
-      - name: Publish source artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-Nemotron-source
-          path: Tralive-dual-source.zip
-          retention-days: 14
       - name: Build APK
         working-directory: upstream
         run: |
@@ -155,38 +147,9 @@ jobs:
                              for item in apk.infolist()), "large bundled asset"
           PY
           python3 ../scripts/verify_tralive_android_elf.py "$apk" --madlad --require-16k
-      - name: Publish APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-Nemotron-trial-apk
-          path: upstream/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
       - name: Assemble instrumented test APK
         working-directory: upstream
         run: ./gradlew --no-daemon :app:assembleDebugAndroidTest
-      - name: Publish native test APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-Nemotron-test-apk
-          path: upstream/app/build/outputs/apk/androidTest/debug/*.apk
-          if-no-files-found: error
-          retention-days: 3
-
-  native-smoke:
-    name: Check native libraries and Spanish speech in Android
-    needs: android
-    runs-on: ubuntu-latest
-    timeout-minutes: 22
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Tralive-Nemotron-trial-apk
-          path: app
-      - uses: actions/download-artifact@v4
-        with:
-          name: Tralive-Nemotron-test-apk
-          path: instrumented
       - name: Get the verified official Spanish streaming model
         run: |
           file=sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11.tar.bz2
@@ -208,8 +171,8 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/tralive-native.sh" <<'BASH'
           set -euo pipefail
-          adb install app/*.apk
-          adb install instrumented/*.apk
+          adb install upstream/app/build/outputs/apk/debug/app-debug.apk
+          adb install upstream/app/build/outputs/apk/androidTest/debug/*-androidTest.apk
           adb shell am instrument -w -e class com.example.NativeRecognizerLoadTest app.tralive.nemotron.es.test/androidx.test.runner.AndroidJUnitRunner | tee smoke-result.txt
           grep -F 'OK (1 test)' smoke-result.txt
           package=app.tralive.nemotron.es
@@ -234,3 +197,11 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           script: bash "$RUNNER_TEMP/tralive-native.sh"
+      - name: Publish verified trial APK
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-Nemotron-trial-apk
+          path: upstream/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
