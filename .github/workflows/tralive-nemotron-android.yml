@@ -1,4 +1,4 @@
-name: Build Tralive Nemotron Android trial
+name: Build Tralive Android stable
 
 on:
   workflow_dispatch:
@@ -42,6 +42,7 @@ jobs:
           python3 patch_tralive_nemotron.py upstream
           python3 patch_tralive_nemotron35.py upstream
           git -C upstream apply "$GITHUB_WORKSPACE/patch_files/tralive-3.3.2.patch"
+          git -C upstream apply "$GITHUB_WORKSPACE/patch_files/tralive-stable-signing.patch"
       - name: Reuse packaged runtime from the matching native build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -134,7 +135,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           unzip -tq "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app[.]tralive[.]nemotron[.]es.*33201.*3[.]3[.]2-nemotron35-es/) exit 1 }'
+          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | grep -F "package: name='app.tralive.nemotron.es.stable'"
           python3 - "$apk" <<'PY'
           import sys
           from zipfile import ZipFile
@@ -181,9 +182,9 @@ jobs:
           set -euo pipefail
           adb install upstream/app/build/outputs/apk/debug/app-debug.apk
           adb install upstream/app/build/outputs/apk/androidTest/debug/*-androidTest.apk
-          adb shell am instrument -w -e class com.example.NativeRecognizerLoadTest app.tralive.nemotron.es.test/androidx.test.runner.AndroidJUnitRunner | tee smoke-result.txt
+          package=app.tralive.nemotron.es.stable
+          adb shell am instrument -w -e class com.example.NativeRecognizerLoadTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee smoke-result.txt
           grep -F 'OK (1 test)' smoke-result.txt
-          package=app.tralive.nemotron.es
           model=files/models/nemotron_35_es_es
           adb shell run-as "$package" mkdir -p "$model" cache
           for name in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do
@@ -206,7 +207,7 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           script: bash "$RUNNER_TEMP/tralive-native.sh"
-      - name: Sign with the Tralive 3.3.1 upgrade key
+      - name: Sign the stable ARM64 APK
         id: upgrade-signing
         env:
           TRALIVE_UPDATE_KEYSTORE_BASE64: ${{ secrets.TRALIVE_UPDATE_KEYSTORE_BASE64 }}
@@ -215,30 +216,36 @@ jobs:
           TRALIVE_UPDATE_KEY_PASSWORD: ${{ secrets.TRALIVE_UPDATE_KEY_PASSWORD }}
         run: |
           if [[ -z "$TRALIVE_UPDATE_KEYSTORE_BASE64" ]]; then
-            echo '::notice::Set the previous signing key to produce an in-place upgrade APK.'
+            echo '::notice::The stable key is required to publish a stable APK.'
             exit 0
           fi
           umask 077
           keystore=$(mktemp "$RUNNER_TEMP/tralive-key.XXXXXXXX")
           trap 'rm -f "$keystore"' EXIT
           printf '%s' "$TRALIVE_UPDATE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          apk=upstream/app/build/outputs/apk/debug/app-debug.apk
-          output="$RUNNER_TEMP/Tralive-v3.3.2-Update.apk"
+          (cd upstream && ./gradlew --no-daemon -PtraliveArm64Only=true :app:assembleRelease)
+          apk=upstream/app/build/outputs/apk/release/app-release-unsigned.apk
+          aligned="$RUNNER_TEMP/Tralive-Stable-aligned.apk"
+          output="$RUNNER_TEMP/Tralive-Stable-arm64.apk"
           tools="$ANDROID_HOME/build-tools/36.1.0"
-          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "${TRALIVE_UPDATE_KEY_ALIAS:-androiddebugkey}" \
-            --ks-pass env:TRALIVE_UPDATE_STORE_PASSWORD --key-pass env:TRALIVE_UPDATE_KEY_PASSWORD --out "$output" "$apk"
+          "$tools/zipalign" -P 16 -f 4 "$apk" "$aligned"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "${TRALIVE_UPDATE_KEY_ALIAS:-tralive-update}" \
+            --ks-pass env:TRALIVE_UPDATE_STORE_PASSWORD --key-pass env:TRALIVE_UPDATE_KEY_PASSWORD --out "$output" "$aligned"
           certificates=$("$tools/apksigner" verify --print-certs "$output")
           fingerprint=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$certificates")
-          if [[ "$fingerprint" != 0666e91ffc632cda1ef59df9f2d7d8ee2e487a587028f007a284f00efeebdbda ]]; then
-            echo '::error::Signing certificate does not match the distributed Tralive 3.3.1 APK.'
+          if [[ "$fingerprint" != b8d90dac38cd0a7eed20246e641f0e76d42c13ef94822b33c06cd5b347647890 ]]; then
+            echo '::error::Signing certificate does not match the Tralive stable release key.'
             exit 1
           fi
+          "$tools/zipalign" -c -P 16 4 "$output"
+          "$tools/aapt2" dump badging "$output" | grep -F "package: name='app.tralive.nemotron.es.stable'"
+          python3 scripts/verify_tralive_android_elf.py "$output" --madlad --require-16k --arm64-only
           echo 'ready=true' >> "$GITHUB_OUTPUT"
-      - name: Publish the verified in-place upgrade
+      - name: Publish the verified stable APK
         if: steps.upgrade-signing.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: Tralive-3.3.2-cover-update
-          path: ${{ runner.temp }}/Tralive-v3.3.2-Update.apk
+          name: Tralive-Stable-arm64
+          path: ${{ runner.temp }}/Tralive-Stable-arm64.apk
           if-no-files-found: error
           retention-days: 3

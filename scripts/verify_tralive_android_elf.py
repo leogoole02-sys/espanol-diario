@@ -16,10 +16,17 @@ def readelf(file, opt):
     return subprocess.check_output(["readelf", opt, str(file)], text=True)
 
 
-def inspect(apk, madlad):
+def inspect(apk, madlad, arm64_only=False):
     alignment_failures = []
     with TemporaryDirectory() as temp, ZipFile(apk) as package:
-        for abi, machine in [("arm64-v8a", "AArch64"), ("x86_64", "Advanced Micro Devices X86-64")]:
+        architectures = [("arm64-v8a", "AArch64")]
+        if arm64_only:
+            packaged = {p.split("/")[1] for p in package.namelist() if p.startswith("lib/") and p.endswith(".so")}
+            if packaged != {"arm64-v8a"}:
+                raise ValueError(f"Expected only arm64-v8a, found {sorted(packaged)}")
+        else:
+            architectures.append(("x86_64", "Advanced Micro Devices X86-64"))
+        for abi, machine in architectures:
             prefix = f"lib/{abi}/"
             libs = {}
             for entry in package.infolist():
@@ -76,8 +83,9 @@ def main():
     cli.add_argument("apk", type=Path)
     cli.add_argument("--madlad", action="store_true")
     cli.add_argument("--require-16k", action="store_true")
+    cli.add_argument("--arm64-only", action="store_true")
     args = cli.parse_args()
-    aligned = inspect(args.apk, args.madlad)
+    aligned = inspect(args.apk, args.madlad, args.arm64_only)
     if args.require_16k and not aligned:
         raise SystemExit(1)
 

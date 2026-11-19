@@ -1,0 +1,424 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 79e18d4..751687c 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -7,18 +7,20 @@ plugins {
+ android {
+   namespace = "com.example"
+   compileSdk { version = release(36) { minorApiLevel = 1 } }
++  val arm64Only = providers.gradleProperty("traliveArm64Only").orNull == "true"
+ 
+   defaultConfig {
+-    applicationId = "app.tralive.nemotron.es"
++    applicationId = "app.tralive.nemotron.es.stable"
+     minSdk = 29
+     targetSdk = 35
+     versionCode = 33201
+-    versionName = "3.3.2-nemotron35-es"
++    versionName = "3.3.2-stable"
+ 
+     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+     ndk {
+-      abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
++      abiFilters.add("arm64-v8a")
++      if (!arm64Only) abiFilters.add("x86_64")
+     }
+   }
+ 
+@@ -29,13 +31,6 @@ android {
+   }
+ 
+   signingConfigs {
+-    create("release") {
+-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+-      storeFile = file(keystorePath)
+-      storePassword = System.getenv("STORE_PASSWORD")
+-      keyAlias = "upload"
+-      keyPassword = System.getenv("KEY_PASSWORD")
+-    }
+     create("debugConfig") {
+       storeFile = file("${rootDir}/debug.keystore")
+       storePassword = "android"
+@@ -47,10 +42,8 @@ android {
+   buildTypes {
+     release {
+       isCrunchPngs = false
+-      isMinifyEnabled = true
+-      isShrinkResources = true
+-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+-      signingConfig = signingConfigs.getByName("release")
++      // Keep the tested code and native entry points. Sign the release outside Gradle.
++      isMinifyEnabled = false
+     }
+     debug {
+       // debug.keystore is gitignored; fall back to the default Android debug key on fresh clones
+diff --git a/app/src/main/java/com/example/asr/OfflinePhraseRecognizer.kt b/app/src/main/java/com/example/asr/OfflinePhraseRecognizer.kt
+index ac54ce1..af202db 100644
+--- a/app/src/main/java/com/example/asr/OfflinePhraseRecognizer.kt
++++ b/app/src/main/java/com/example/asr/OfflinePhraseRecognizer.kt
+@@ -246,7 +246,7 @@ class OfflinePhraseRecognizer private constructor(
+         while (!vad.empty()) {
+             val segment = vad.front()
+             vad.pop()
+-            val start = segment.start.toLong()
++            val start = segment.start
+             val end = start + segment.samples.size
+             when {
+                 lastCut >= end -> Unit // all of it already went out in cut pieces
+@@ -255,7 +255,7 @@ class OfflinePhraseRecognizer private constructor(
+                     // Often just the pause after a sentence break: Whisper invents text for silence
+                     if (speechLevel == 0f || rms(rest) >= speechLevel * GAP_LEVEL) enqueue(rest, cutMidSpeech = false)
+                 }
+-                else -> enqueue(withLeadIn(segment.start, segment.samples), cutMidSpeech = false)
++                else -> enqueue(withLeadIn(start, segment.samples), cutMidSpeech = false)
+             }
+             // Everything up to here has been sent. In non-stop speech the detector splits it
+             // every VAD_MAX_SPEECH_SEC with almost no gap; without this, the next piece's
+@@ -324,7 +324,7 @@ class OfflinePhraseRecognizer private constructor(
+      * [samples] (starting at sample [start]) with up to [LEAD_IN_SAMPLES] of audio before them,
+      * but none that was already sent (before [lastCut]).
+      */
+-    private fun withLeadIn(start: Int, samples: FloatArray): FloatArray {
++    private fun withLeadIn(start: Long, samples: FloatArray): FloatArray {
+         val leadInStart = maxOf(0L, lastCut, start - LEAD_IN_SAMPLES.toLong(), samplesFedToVad - RECENT_SAMPLES)
+         val leadIn = (start - leadInStart).toInt()
+         if (leadIn <= 0) return samples
+diff --git a/app/src/main/java/com/k2fsa/sherpa/onnx/DenoisedAudio.kt b/app/src/main/java/com/k2fsa/sherpa/onnx/DenoisedAudio.kt
+deleted file mode 100644
+index e18c24b..0000000
+--- a/app/src/main/java/com/k2fsa/sherpa/onnx/DenoisedAudio.kt
++++ /dev/null
+@@ -1,21 +0,0 @@
+-// Kotlin wrapper for audio returned by the sherpa-onnx speech denoisers.
+-//
+-// Copied from k2-fsa/sherpa-onnx v1.12.38, sherpa-onnx/kotlin-api/DenoisedAudio.kt (Apache-2.0,
+-// Copyright (c) Xiaomi Corporation). The bundled lib-sherpa-onnx AAR ships the native
+-// functions (libsherpa-onnx-jni.so, version 1.12.38) but not this Kotlin class. The native code
+-// creates it by name with the (FloatArray, Int) constructor, so names must stay as they are.
+-package com.k2fsa.sherpa.onnx
+-
+-class DenoisedAudio(
+-    val samples: FloatArray,
+-    val sampleRate: Int,
+-) {
+-    fun save(filename: String) =
+-        saveImpl(filename = filename, samples = samples, sampleRate = sampleRate)
+-
+-    private external fun saveImpl(
+-        filename: String,
+-        samples: FloatArray,
+-        sampleRate: Int
+-    ): Boolean
+-}
+diff --git a/app/src/main/java/com/k2fsa/sherpa/onnx/OfflineSpeechDenoiser.kt b/app/src/main/java/com/k2fsa/sherpa/onnx/OfflineSpeechDenoiser.kt
+deleted file mode 100644
+index 0fc38cc..0000000
+--- a/app/src/main/java/com/k2fsa/sherpa/onnx/OfflineSpeechDenoiser.kt
++++ /dev/null
+@@ -1,81 +0,0 @@
+-// Kotlin wrapper for the sherpa-onnx speech denoiser (GTCRN, DPDFNet) and its model settings.
+-//
+-// Copied from k2-fsa/sherpa-onnx v1.12.38, sherpa-onnx/kotlin-api/OfflineSpeechDenoiser.kt
+-// (Apache-2.0, Copyright (c) Xiaomi Corporation). The bundled lib-sherpa-onnx AAR ships the
+-// native functions (libsherpa-onnx-jni.so, version 1.12.38) but not this Kotlin class. The class,
+-// field and method names must stay exactly as they are: the native code looks them up by name
+-// (see sherpa-onnx/jni/speech-denoiser.cc at the same version). The streaming denoiser
+-// (OnlineSpeechDenoiser.kt) uses the model settings defined here.
+-package com.k2fsa.sherpa.onnx
+-
+-import android.content.res.AssetManager
+-
+-data class OfflineSpeechDenoiserGtcrnModelConfig(
+-    var model: String = "",
+-)
+-
+-data class OfflineSpeechDenoiserDpdfNetModelConfig(
+-    var model: String = "",
+-)
+-
+-data class OfflineSpeechDenoiserModelConfig(
+-    var gtcrn: OfflineSpeechDenoiserGtcrnModelConfig = OfflineSpeechDenoiserGtcrnModelConfig(),
+-    var dpdfnet: OfflineSpeechDenoiserDpdfNetModelConfig = OfflineSpeechDenoiserDpdfNetModelConfig(),
+-    var numThreads: Int = 1,
+-    var debug: Boolean = false,
+-    var provider: String = "cpu",
+-)
+-
+-data class OfflineSpeechDenoiserConfig(
+-    var model: OfflineSpeechDenoiserModelConfig = OfflineSpeechDenoiserModelConfig(),
+-)
+-
+-class OfflineSpeechDenoiser(
+-    assetManager: AssetManager? = null,
+-    config: OfflineSpeechDenoiserConfig,
+-) {
+-    private var ptr: Long
+-
+-    init {
+-        ptr = if (assetManager != null) {
+-            newFromAsset(assetManager, config)
+-        } else {
+-            newFromFile(config)
+-        }
+-    }
+-
+-    protected fun finalize() {
+-        if (ptr != 0L) {
+-            delete(ptr)
+-            ptr = 0
+-        }
+-    }
+-
+-    fun release() = finalize()
+-
+-    fun run(samples: FloatArray, sampleRate: Int) = run(ptr, samples, sampleRate)
+-
+-    val sampleRate
+-      get() = getSampleRate(ptr)
+-
+-    private external fun newFromAsset(
+-        assetManager: AssetManager,
+-        config: OfflineSpeechDenoiserConfig,
+-    ): Long
+-
+-    private external fun newFromFile(
+-        config: OfflineSpeechDenoiserConfig,
+-    ): Long
+-
+-    private external fun delete(ptr: Long)
+-
+-    private external fun run(ptr: Long, samples: FloatArray, sampleRate: Int): DenoisedAudio
+-
+-    private external fun getSampleRate(ptr: Long): Int
+-
+-    companion object {
+-        init {
+-            System.loadLibrary("sherpa-onnx-jni")
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/k2fsa/sherpa/onnx/OnlineSpeechDenoiser.kt b/app/src/main/java/com/k2fsa/sherpa/onnx/OnlineSpeechDenoiser.kt
+deleted file mode 100644
+index fe9efa6..0000000
+--- a/app/src/main/java/com/k2fsa/sherpa/onnx/OnlineSpeechDenoiser.kt
++++ /dev/null
+@@ -1,80 +0,0 @@
+-// Kotlin wrapper for the sherpa-onnx streaming speech denoiser (cleans audio chunk by chunk).
+-//
+-// Copied from k2-fsa/sherpa-onnx v1.12.38, sherpa-onnx/kotlin-api/OnlineSpeechDenoiser.kt
+-// (Apache-2.0, Copyright (c) Xiaomi Corporation). The bundled lib-sherpa-onnx AAR ships the
+-// native functions (libsherpa-onnx-jni.so, version 1.12.38) but not this Kotlin class. The class,
+-// field and method names must stay exactly as they are: the native code looks them up by name
+-// (see sherpa-onnx/jni/online-speech-denoiser.cc at the same version).
+-// One change from upstream: a model the native code refuses (it returns 0) throws here, instead
+-// of crashing later on the first run() with an empty pointer.
+-package com.k2fsa.sherpa.onnx
+-
+-import android.content.res.AssetManager
+-
+-data class OnlineSpeechDenoiserConfig(
+-    var model: OfflineSpeechDenoiserModelConfig = OfflineSpeechDenoiserModelConfig(),
+-)
+-
+-class OnlineSpeechDenoiser(
+-    assetManager: AssetManager? = null,
+-    config: OnlineSpeechDenoiserConfig,
+-) {
+-    private var ptr: Long
+-
+-    init {
+-        ptr = if (assetManager != null) {
+-            newFromAsset(assetManager, config)
+-        } else {
+-            newFromFile(config)
+-        }
+-        if (ptr == 0L) throw IllegalStateException("The speech denoiser model could not be loaded")
+-    }
+-
+-    protected fun finalize() {
+-        if (ptr != 0L) {
+-            delete(ptr)
+-            ptr = 0
+-        }
+-    }
+-
+-    fun release() = finalize()
+-
+-    fun run(samples: FloatArray, sampleRate: Int) = run(ptr, samples, sampleRate)
+-
+-    fun flush() = flush(ptr)
+-
+-    fun reset() = reset(ptr)
+-
+-    val sampleRate
+-      get() = getSampleRate(ptr)
+-
+-    val frameShiftInSamples
+-      get() = getFrameShiftInSamples(ptr)
+-
+-    private external fun newFromAsset(
+-        assetManager: AssetManager,
+-        config: OnlineSpeechDenoiserConfig,
+-    ): Long
+-
+-    private external fun newFromFile(
+-        config: OnlineSpeechDenoiserConfig,
+-    ): Long
+-
+-    private external fun delete(ptr: Long)
+-
+-    private external fun run(ptr: Long, samples: FloatArray, sampleRate: Int): DenoisedAudio
+-
+-    private external fun flush(ptr: Long): DenoisedAudio
+-
+-    private external fun reset(ptr: Long)
+-
+-    private external fun getSampleRate(ptr: Long): Int
+-
+-    private external fun getFrameShiftInSamples(ptr: Long): Int
+-
+-    companion object {
+-        init {
+-            System.loadLibrary("sherpa-onnx-jni")
+-        }
+-    }
+-}
+diff --git a/app/src/main/java/com/k2fsa/sherpa/onnx/Vad.kt b/app/src/main/java/com/k2fsa/sherpa/onnx/Vad.kt
+deleted file mode 100644
+index 508ded4..0000000
+--- a/app/src/main/java/com/k2fsa/sherpa/onnx/Vad.kt
++++ /dev/null
+@@ -1,108 +0,0 @@
+-// Kotlin wrapper for the sherpa-onnx voice activity detector (Silero VAD).
+-//
+-// Copied from k2-fsa/sherpa-onnx v1.12.38, sherpa-onnx/kotlin-api/Vad.kt (Apache-2.0,
+-// Copyright (c) 2023 Xiaomi Corporation). The bundled lib-sherpa-onnx AAR ships the native
+-// functions (libsherpa-onnx-jni.so, version 1.12.38) but not this Kotlin class. The class,
+-// field and method names must stay exactly as they are: the native code looks them up by name
+-// (see sherpa-onnx/jni/voice-activity-detector.cc at the same version).
+-package com.k2fsa.sherpa.onnx
+-
+-import android.content.res.AssetManager
+-
+-data class SileroVadModelConfig(
+-    var model: String = "",
+-    var threshold: Float = 0.5F,
+-    var minSilenceDuration: Float = 0.25F,
+-    var minSpeechDuration: Float = 0.25F,
+-    var windowSize: Int = 512,
+-    var maxSpeechDuration: Float = 5.0F,
+-)
+-
+-data class TenVadModelConfig(
+-    var model: String = "",
+-    var threshold: Float = 0.5F,
+-    var minSilenceDuration: Float = 0.25F,
+-    var minSpeechDuration: Float = 0.25F,
+-    var windowSize: Int = 256,
+-    var maxSpeechDuration: Float = 5.0F,
+-)
+-
+-data class VadModelConfig(
+-    var sileroVadModelConfig: SileroVadModelConfig = SileroVadModelConfig(),
+-    var tenVadModelConfig: TenVadModelConfig = TenVadModelConfig(),
+-    var sampleRate: Int = 16000,
+-    var numThreads: Int = 1,
+-    var provider: String = "cpu",
+-    var debug: Boolean = false,
+-)
+-
+-class SpeechSegment(val start: Int, val samples: FloatArray)
+-
+-class Vad(
+-    assetManager: AssetManager? = null,
+-    var config: VadModelConfig,
+-) {
+-    private var ptr: Long
+-
+-    init {
+-        ptr = if (assetManager != null) {
+-            newFromAsset(assetManager, config)
+-        } else {
+-            newFromFile(config)
+-        }
+-    }
+-
+-    protected fun finalize() {
+-        if (ptr != 0L) {
+-            delete(ptr)
+-            ptr = 0
+-        }
+-    }
+-
+-    fun release() = finalize()
+-
+-    fun compute(samples: FloatArray): Float = compute(ptr, samples)
+-
+-    fun acceptWaveform(samples: FloatArray) = acceptWaveform(ptr, samples)
+-
+-    fun empty(): Boolean = empty(ptr)
+-    fun pop() = pop(ptr)
+-
+-    fun front(): SpeechSegment = front(ptr)
+-
+-    fun clear() = clear(ptr)
+-
+-    fun isSpeechDetected(): Boolean = isSpeechDetected(ptr)
+-
+-    fun reset() = reset(ptr)
+-
+-    fun flush() = flush(ptr)
+-
+-    private external fun delete(ptr: Long)
+-
+-    private external fun newFromAsset(
+-        assetManager: AssetManager,
+-        config: VadModelConfig,
+-    ): Long
+-
+-    private external fun newFromFile(
+-        config: VadModelConfig,
+-    ): Long
+-
+-    private external fun acceptWaveform(ptr: Long, samples: FloatArray)
+-    private external fun compute(ptr: Long, samples: FloatArray): Float
+-
+-    private external fun empty(ptr: Long): Boolean
+-    private external fun pop(ptr: Long)
+-    private external fun clear(ptr: Long)
+-    private external fun front(ptr: Long): SpeechSegment
+-    private external fun isSpeechDetected(ptr: Long): Boolean
+-    private external fun reset(ptr: Long)
+-    private external fun flush(ptr: Long)
+-
+-    companion object {
+-        init {
+-            System.loadLibrary("sherpa-onnx-jni")
+-        }
+-    }
+-}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index a349ba4..9f4793c 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Tralive Nemotron 测试版</string>
++    <string name="app_name">Tralive 稳定版</string>
+     <string name="capture_service_running">正在翻译并录音</string>
+     <string name="capture_service_desc">正在采集音频并翻译为中文</string>
+     <string name="action_stop">停止</string>
+diff --git a/app/src/test/java/com/example/ExampleRobolectricTest.kt b/app/src/test/java/com/example/ExampleRobolectricTest.kt
+index 4e7a1b5..a798590 100644
+--- a/app/src/test/java/com/example/ExampleRobolectricTest.kt
++++ b/app/src/test/java/com/example/ExampleRobolectricTest.kt
+@@ -18,7 +18,7 @@ class ExampleRobolectricTest {
+     fun `read string from context`() {
+         val context = ApplicationProvider.getApplicationContext<Context>()
+         val appName = context.getString(R.string.app_name)
+-        assertEquals("Tralive Nemotron 测试版", appName)
++        assertEquals("Tralive 稳定版", appName)
+     }
+ 
+     @Test
