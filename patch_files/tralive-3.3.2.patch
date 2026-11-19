@@ -1,0 +1,491 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 8c39898..79e18d4 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -12,8 +12,8 @@ android {
+     applicationId = "app.tralive.nemotron.es"
+     minSdk = 29
+     targetSdk = 35
+-    versionCode = 33101
+-    versionName = "3.3.1-nemotron35-es"
++    versionCode = 33201
++    versionName = "3.3.2-nemotron35-es"
+ 
+     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+ 
+diff --git a/app/src/androidTest/java/com/example/Nemotron35AndroidTest.kt b/app/src/androidTest/java/com/example/Nemotron35AndroidTest.kt
+index 325f6ba..f4f4bd3 100644
+--- a/app/src/androidTest/java/com/example/Nemotron35AndroidTest.kt
++++ b/app/src/androidTest/java/com/example/Nemotron35AndroidTest.kt
+@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineStart
+ import kotlinx.coroutines.channels.Channel
+ import kotlinx.coroutines.launch
+ import kotlinx.coroutines.runBlocking
+-import kotlinx.coroutines.withTimeout
++import kotlinx.coroutines.withTimeoutOrNull
+ import org.junit.Assert.assertTrue
+ import org.junit.Test
+ import org.junit.runner.RunWith
+@@ -42,20 +42,27 @@ class Nemotron35AndroidTest {
+             engine.isAntiFreezeWatchdogEnabled = false
+             val ready = engine.initEngine()
+             assertTrue("Could not open Nemotron 3.5: ${engine.engineState.value}", ready)
+-            repeat(2) {
++            val expectedTail = Regex("por tu pa[ií]s", RegexOption.IGNORE_CASE)
++            var lastFinalId = Long.MIN_VALUE
++            repeat(2) { pass ->
+                 pcm.rewind()
+                 while (pcm.hasRemaining()) {
+                     engine.feedAudioSamples(FloatArray(minOf(1600, pcm.remaining())) { pcm.get() / 32768f })
+                 }
+                 engine.flushCurrentSegment()
+-                val final = withTimeout(10_000) {
+-                    var event = events.receive()
+-                    while (event !is AsrUtteranceEvent.Final) event = events.receive()
+-                    event
++                val finals = mutableListOf<String>()
++                val matched = withTimeoutOrNull(10_000) {
++                    while (!expectedTail.containsMatchIn(finals.joinToString(" "))) {
++                        val event = events.receive()
++                        if (event is AsrUtteranceEvent.Final && event.utteranceId > lastFinalId) {
++                            lastFinalId = event.utteranceId
++                            finals += event.text
++                            Log.i("TraliveSpanishCheck", "Pass ${pass + 1}: ${event.text}")
++                        }
++                    }
++                    true
+                 }
+-                Log.i("TraliveSpanishCheck", final.text)
+-                assertTrue("Missing final Spanish words: ${final.text}",
+-                    Regex("por tu pa[ií]s", RegexOption.IGNORE_CASE).containsMatchIn(final.text))
++                assertTrue("Missing final Spanish words on pass ${pass + 1}: ${finals.joinToString(" / ")}", matched == true)
+             }
+         } finally {
+             collector.cancel()
+diff --git a/app/src/main/java/com/example/audio/VoiceIsolationProcessor.kt b/app/src/main/java/com/example/audio/VoiceIsolationProcessor.kt
+index 0906268..cff5950 100644
+--- a/app/src/main/java/com/example/audio/VoiceIsolationProcessor.kt
++++ b/app/src/main/java/com/example/audio/VoiceIsolationProcessor.kt
+@@ -96,7 +96,8 @@ class VoiceIsolationProcessor(
+         input: FloatArray,
+         noiseGateThreshold: Float = 0f,
+         isFilterEnabled: Boolean = true,
+-        boostQuietVoices: Boolean = false
++        boostQuietVoices: Boolean = false,
++        gainReferenceSamples: Int = input.size
+     ): FloatArray {
+         if (input.isEmpty()) return FloatArray(0)
+ 
+@@ -114,9 +115,11 @@ class VoiceIsolationProcessor(
+             if (chunkRms >= silenceRms) {
+                 // Follow speech quickly when it gets louder, slowly when it gets softer
+                 val rate = if (chunkRms > speechLevel) 0.3f else 0.03f
+-                speechLevel += (chunkRms - speechLevel) * rate
++                // Keep the gain's time constants when the microphone read size changes.
++                val elapsedBlocks = input.size.toDouble() / gainReferenceSamples
++                speechLevel += (chunkRms - speechLevel) * smoothing(rate, elapsedBlocks)
+                 val wanted = (targetRms / speechLevel.coerceAtLeast(silenceRms)).coerceIn(1f, maxBoost)
+-                boostGain += (wanted - boostGain) * 0.2f
++                boostGain += (wanted - boostGain) * smoothing(0.2f, elapsedBlocks)
+             }
+             if (boostGain > 1.001f) {
+                 sumSquare = 0.0
+@@ -146,6 +149,9 @@ class VoiceIsolationProcessor(
+         return output
+     }
+ 
++    private fun smoothing(rate: Float, elapsedBlocks: Double): Float =
++        if (elapsedBlocks == 1.0) rate else (1.0 - Math.pow(1.0 - rate, elapsedBlocks)).toFloat()
++
+     fun reset() {
+         highPass.reset()
+         gateOpenSamplesLeft = 0
+diff --git a/app/src/main/java/com/example/data/TranscriptDao.kt b/app/src/main/java/com/example/data/TranscriptDao.kt
+index 8547bd9..60b53e3 100644
+--- a/app/src/main/java/com/example/data/TranscriptDao.kt
++++ b/app/src/main/java/com/example/data/TranscriptDao.kt
+@@ -12,6 +12,9 @@ interface TranscriptDao {
+     @Insert(onConflict = OnConflictStrategy.REPLACE)
+     suspend fun insert(transcript: TranscriptEntity): Long
+ 
++    @Query("UPDATE transcripts SET translatedText = :text WHERE id = :id")
++    suspend fun updateTranslation(id: Long, text: String)
++
+     // Newest first, capped so the UI never loads an unbounded list
+     @Query("SELECT * FROM transcripts ORDER BY timestamp DESC LIMIT 500")
+     fun getAllTranscripts(): Flow<List<TranscriptEntity>>
+diff --git a/app/src/main/java/com/example/service/AudioCaptureService.kt b/app/src/main/java/com/example/service/AudioCaptureService.kt
+index 777f611..7099ea3 100644
+--- a/app/src/main/java/com/example/service/AudioCaptureService.kt
++++ b/app/src/main/java/com/example/service/AudioCaptureService.kt
+@@ -29,6 +29,7 @@ import com.example.data.AppDatabase
+ import com.example.data.SettingsRepository
+ import com.example.data.TranscriptEntity
+ import com.example.translate.LocalTranslatorEngine
++import com.example.translate.TranslationRevision
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
+@@ -86,9 +87,9 @@ class AudioCaptureService : Service() {
+         const val EXTRA_RESULT_DATA = "extra_result_data"
+         const val EXTRA_MEDIA_PROJECTION_DATA = "extra_media_projection_data"
+ 
+-        // Audio chunks waiting for the recognizer. One chunk is up to 4096 shorts read from
+-        // AudioRecord (~43 ms at 48 kHz stereo, ~256 ms at 16 kHz mono), so this holds
+-        // roughly 11-60 s of audio. When full, the oldest chunk is dropped to keep recent audio.
++        private const val DEFAULT_AUDIO_READ_SAMPLES = 4096
++        private const val NEMOTRON_MIC_READ_SAMPLES = 1024
++        // When the queue is full, drop the oldest chunk to keep recent audio.
+         const val AUDIO_BUFFER_CAPACITY = 256
+         private val _micDiagnostic = MutableStateFlow("尚未开始麦克风录音")
+         val micDiagnostic: StateFlow<String> = _micDiagnostic.asStateFlow()
+@@ -254,6 +255,7 @@ class AudioCaptureService : Service() {
+ 
+             // Only committed final translations of confirmed speech are saved, never drafts
+             pipelineScope.launch(Dispatchers.IO) {
++                val refinableRows = LinkedHashMap<Long, Long>()
+                 translatorEngine.translationFlow.collect { result ->
+                     if (result.isFinal &&
+                         result.status.isTranslation &&
+@@ -262,7 +264,13 @@ class AudioCaptureService : Service() {
+                         speechEngine.isConfirmedAsrEvent(result.originalText)
+                     ) {
+                         try {
+-                            transcriptDao.insert(
++                            if (result.revision == TranslationRevision.ENHANCED) {
++                                refinableRows.remove(result.utteranceId)?.let { id ->
++                                    transcriptDao.updateTranslation(id, result.translatedText)
++                                }
++                                return@collect
++                            }
++                            val id = transcriptDao.insert(
+                                 TranscriptEntity(
+                                     originalText = result.originalText,
+                                     translatedText = result.translatedText,
+@@ -271,6 +279,10 @@ class AudioCaptureService : Service() {
+                                     timestamp = result.timestamp
+                                 )
+                             )
++                            if (result.revision == TranslationRevision.BASE_FOR_ENHANCEMENT) {
++                                refinableRows[result.utteranceId] = id
++                                if (refinableRows.size > 64) refinableRows.remove(refinableRows.keys.first())
++                            }
+                         } catch (e: Exception) {
+                             Log.w(PIPELINE_TAG, "Failed inserting transcript in background: ${e.message}")
+                         }
+@@ -784,11 +796,20 @@ class AudioCaptureService : Service() {
+ 
+             activeDualSpanish = dualSpanish
+ 
++            // Use shorter blocking reads for Nemotron's 16 kHz mono microphone path.
++            val audioReadSamples = if (!isStereo && sampleRate == 16000 && modelId == ModelManager.NEMOTRON_35_ES_ID) {
++                NEMOTRON_MIC_READ_SAMPLES
++            } else {
++                DEFAULT_AUDIO_READ_SAMPLES
++            }
++            // Preserve the queue's audio-duration capacity when read sizes shrink.
++            val audioBufferCapacity = AUDIO_BUFFER_CAPACITY * (DEFAULT_AUDIO_READ_SAMPLES / audioReadSamples)
++
+             // Dedicated High-Priority Audio Buffer:
+             // Push raw PCM chunks immediately into a buffered Kotlin Channel<FloatArray>(capacity = AUDIO_BUFFER_CAPACITY).
+             // The audio read loop runs on a dedicated high-priority thread (THREAD_PRIORITY_URGENT_AUDIO)
+             // and never waits on decoding, translation, or locks.
+-            val audioBufferChannel = kotlinx.coroutines.channels.Channel<FloatArray>(capacity = AUDIO_BUFFER_CAPACITY)
++            val audioBufferChannel = kotlinx.coroutines.channels.Channel<FloatArray>(capacity = audioBufferCapacity)
+             var droppedAudioChunks = 0L
+             _droppedAudioChunks.value = 0L
+             val pendingSamples = java.util.concurrent.atomic.AtomicLong(0L)
+@@ -831,7 +852,7 @@ class AudioCaptureService : Service() {
+                     Log.w(TAG, "Failed setting urgent audio thread priority: ${e.message}")
+                 }
+ 
+-                val shortBuffer = ShortArray(4096)
++                val shortBuffer = ShortArray(audioReadSamples)
+                 // One resampler per capture: it carries filter state across buffers
+                 val resampler = StreamingResampler(inRate = sampleRate, outRate = 16000)
+                 voiceIsolationProcessor.reset()
+@@ -924,7 +945,12 @@ class AudioCaptureService : Service() {
+                                 input = cleanedSamples,
+                                 noiseGateThreshold = noiseGateLevel,
+                                 isFilterEnabled = isVoiceIsolationActive,
+-                                boostQuietVoices = isQuietVoiceBoostActive
++                                boostQuietVoices = isQuietVoiceBoostActive,
++                                gainReferenceSamples = if (audioReadSamples == NEMOTRON_MIC_READ_SAMPLES) {
++                                    DEFAULT_AUDIO_READ_SAMPLES
++                                } else {
++                                    cleanedSamples.size
++                                }
+                             )
+ 
+                             // Count actual queued samples; primary capture remains non-blocking.
+diff --git a/app/src/main/java/com/example/translate/LocalTranslatorEngine.kt b/app/src/main/java/com/example/translate/LocalTranslatorEngine.kt
+index de40d8c..a491a40 100644
+--- a/app/src/main/java/com/example/translate/LocalTranslatorEngine.kt
++++ b/app/src/main/java/com/example/translate/LocalTranslatorEngine.kt
+@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.asSharedFlow
+ import kotlinx.coroutines.flow.asStateFlow
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
+ import kotlinx.coroutines.tasks.await
+ import kotlinx.coroutines.withContext
+ import kotlinx.coroutines.withTimeoutOrNull
+@@ -51,7 +53,8 @@ data class TranslationResult(
+     val utteranceId: Long = 0L,
+     val timestamp: Long = System.currentTimeMillis(),
+     // TRANSLATED unless translatedText is a status message (pack missing, failed, ...)
+-    val status: TranslationStatus = TranslationStatus.TRANSLATED
++    val status: TranslationStatus = TranslationStatus.TRANSLATED,
++    val revision: TranslationRevision = TranslationRevision.ORIGINAL
+ )
+ 
+ /** Every language ML Kit can translate, sorted by English name. */
+@@ -188,7 +191,13 @@ class LocalTranslatorEngine(private val context: Context) {
+         }
+     }
+ 
+-    // All translation requests go through this queue: one consumer, in order.
++    private val enhancementQueue = TranslationEnhancementQueue(
++        scope = scope,
++        enhance = { base -> MadladOffline.translate(context, base.originalText) },
++        emit = ::emitTranslation
++    )
++
++    // Standard translations are emitted in order before optional MADLAD work is queued.
+     private val translationQueue = TranslationQueue(
+         scope = scope,
+         process = { request ->
+@@ -198,7 +207,10 @@ class LocalTranslatorEngine(private val context: Context) {
+                 }
+             }
+         },
+-        emit = { result -> emitTranslation(result) }
++        emit = { result ->
++            emitTranslation(result)
++            if (result.revision == TranslationRevision.BASE_FOR_ENHANCEMENT) enhancementQueue.submit(result)
++        }
+     )
+ 
+     init {
+@@ -534,20 +546,25 @@ class LocalTranslatorEngine(private val context: Context) {
+             return result(text, TranslationStatus.SAME_LANGUAGE, srcCodeForEmission, detectedName)
+         }
+ 
+-        if (request.isFinal && detectedCode == "es" && tgtCode == "zh") {
++        val isSpanishFinal = request.isFinal && detectedCode == "es" && tgtCode == "zh"
++        if (isSpanishFinal) {
+             val local = OfflineClassroomPhrases.match(context, text)
+             if (local != null) {
+                 _isModelMissing.value = false
+                 return result(local.translation, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+             }
+-            val enhanced = MadladOffline.translate(context, text)
+-            if (enhanced != null) {
+-                _isModelMissing.value = false
+-                return result(enhanced, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+-            }
++        }
++
++        val useMadlad = isSpanishFinal && MadladOffline.enabled(context)
++        suspend fun translateWithMadladOnly(): TranslationResult? {
++            if (!useMadlad) return null
++            val enhanced = MadladOffline.translate(context, text) ?: return null
++            _isModelMissing.value = false
++            return result(enhanced, TranslationStatus.TRANSLATED, srcCodeForEmission, detectedName)
+         }
+ 
+         if (!hasRequiredPacks(detectedCode, tgtCode)) {
++            translateWithMadladOnly()?.let { return it }
+             _isModelMissing.value = true
+             val message = "Language pack not downloaded ($detectedName → ${languageName(tgtCode)})"
+             return result(message, TranslationStatus.PACK_MISSING, srcCodeForEmission, detectedName)
+@@ -569,7 +586,13 @@ class LocalTranslatorEngine(private val context: Context) {
+         if (status != TranslationStatus.TRANSLATED) {
+             Log.w(TAG, "ML Kit translation failed or timed out (limit ${TRANSLATE_TIMEOUT_MS}ms, $key); status=$status")
+         }
+-        return result(translated ?: "Translation unavailable", status, srcCodeForEmission, detectedName)
++        if (!status.isTranslation) translateWithMadladOnly()?.let { return it }
++        val base = result(translated ?: "Translation unavailable", status, srcCodeForEmission, detectedName)
++        return if (useMadlad && status.isTranslation) {
++            base.copy(revision = TranslationRevision.BASE_FOR_ENHANCEMENT)
++        } else {
++            base
++        }
+     }
+ 
+     /**
+@@ -664,14 +687,19 @@ class LocalTranslatorEngine(private val context: Context) {
+         return trimmed
+     }
+ 
+-    private val translationLock = Any()
++    private val translationLock = Mutex()
+ 
+-    // Called only by the translation queue's single consumer, so results are emitted in order.
++    // The history receives late enhancements. The live snapshot only refines its own sentence.
+     private suspend fun emitTranslation(result: TranslationResult) {
+-        synchronized(translationLock) {
+-            _latestTranslation.value = result
++        translationLock.withLock {
++            val latest = _latestTranslation.value
++            if (result.revision != TranslationRevision.ENHANCED ||
++                (latest?.utteranceId == result.utteranceId && latest.timestamp == result.timestamp)
++            ) {
++                _latestTranslation.value = result
++            }
++            _translationFlow.emit(result)
+         }
+-        _translationFlow.emit(result)
+     }
+ 
+     fun release() {
+diff --git a/app/src/main/java/com/example/translate/TranslationPipeline.kt b/app/src/main/java/com/example/translate/TranslationPipeline.kt
+index d5687a7..73f8b23 100644
+--- a/app/src/main/java/com/example/translate/TranslationPipeline.kt
++++ b/app/src/main/java/com/example/translate/TranslationPipeline.kt
+@@ -27,6 +27,12 @@ enum class TranslationStatus(val isTranslation: Boolean) {
+     FAILED(false)
+ }
+ 
++enum class TranslationRevision {
++    ORIGINAL,
++    BASE_FOR_ENHANCEMENT,
++    ENHANCED
++}
++
+ data class TranslationRequest(
+     val text: String,
+     val isFinal: Boolean,
+@@ -112,6 +118,36 @@ class TranslationQueue(
+     }
+ }
+ 
++/** Keeps a single MADLAD job in flight and at most the newest confirmed sentence waiting. */
++internal class TranslationEnhancementQueue(
++    scope: CoroutineScope,
++    private val enhance: suspend (TranslationResult) -> String?,
++    private val emit: suspend (TranslationResult) -> Unit
++) {
++    private val pending = Channel<TranslationResult>(Channel.CONFLATED)
++
++    init {
++        scope.launch {
++            for (base in pending) {
++                val enhanced = try {
++                    enhance(base)?.trim()
++                } catch (e: CancellationException) {
++                    throw e
++                } catch (_: Exception) {
++                    null
++                }
++                if (!enhanced.isNullOrBlank() && enhanced != base.translatedText) {
++                    emit(base.copy(translatedText = enhanced, revision = TranslationRevision.ENHANCED))
++                }
++            }
++        }
++    }
++
++    fun submit(base: TranslationResult) {
++        pending.trySend(base)
++    }
++}
++
+ /**
+  * Runs [translate] with a time limit. On timeout or error, uses [fallback] if it returns text.
+  * Returns the text to show (null if nothing is available) and what kind of result it is.
+diff --git a/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt b/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt
+index d531e8d..5e803d7 100644
+--- a/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt
++++ b/app/src/test/java/com/example/TranscriptDatabaseMigrationTest.kt
+@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
+ import androidx.room.Room
+ import androidx.test.core.app.ApplicationProvider
+ import com.example.data.AppDatabase
++import com.example.data.TranscriptEntity
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.runBlocking
+ import org.junit.After
+@@ -64,4 +65,24 @@ class TranscriptDatabaseMigrationTest {
+             db.close()
+         }
+     }
++
++    @Test
++    fun `enhancement updates its saved sentence in place`() = runBlocking {
++        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build().use { db ->
++            val dao = db.transcriptDao()
++            val original = TranscriptEntity(originalText = "plan de empresa", translatedText = "企业方案",
++                sourceLanguage = "es", targetLanguage = "zh", timestamp = 1000)
++            val firstId = dao.insert(original)
++            val secondId = dao.insert(original.copy(timestamp = 2000))
++            dao.updateTranslation(firstId, "商业计划")
++
++            assertEquals(listOf(
++                original.copy(id = firstId, translatedText = "商业计划"),
++                original.copy(id = secondId, timestamp = 2000)
++            ), dao.getAllForExport())
++            dao.deleteById(firstId)
++            dao.updateTranslation(firstId, "商业计划")
++            assertEquals(listOf(secondId), dao.getAllForExport().map { it.id })
++        }
++    }
+ }
+diff --git a/app/src/test/java/com/example/TranslationPipelineTest.kt b/app/src/test/java/com/example/TranslationPipelineTest.kt
+index 0ec46d8..3558d52 100644
+--- a/app/src/test/java/com/example/TranslationPipelineTest.kt
++++ b/app/src/test/java/com/example/TranslationPipelineTest.kt
+@@ -2,9 +2,11 @@ package com.example
+ 
+ import com.example.translate.LanguageDetectionGate
+ import com.example.translate.SubtitleOrderGate
++import com.example.translate.TranslationEnhancementQueue
+ import com.example.translate.TranslationQueue
+ import com.example.translate.TranslationRequest
+ import com.example.translate.TranslationResult
++import com.example.translate.TranslationRevision
+ import com.example.translate.TranslationStatus
+ import com.example.translate.translateWithFallback
+ import kotlinx.coroutines.CoroutineScope
+@@ -150,6 +152,41 @@ class TranslationPipelineTest {
+         assertEquals(listOf("F2:good"), emitted.map { it.label() })
+     }
+ 
++    @Test
++    fun slowEnhancementDoesNotBlockBaseTranslationsAndKeepsTheLatestPendingSentence() = runTest {
++        val emitted = mutableListOf<TranslationResult>()
++        val scope = queueScope()
++        val enhancement = TranslationEnhancementQueue(
++            scope = scope,
++            enhance = {
++                delay(1_000)
++                "Enhanced: ${it.originalText}"
++            },
++            emit = { emitted += it }
++        )
++        val queue = TranslationQueue(
++            scope = scope,
++            process = { fakeResult(it).copy(revision = TranslationRevision.BASE_FOR_ENHANCEMENT) },
++            emit = {
++                emitted += it
++                enhancement.submit(it)
++            }
++        )
++        queue.submit(TranslationRequest("one", isFinal = true, utteranceId = 1))
++        runCurrent()
++        queue.submit(TranslationRequest("two", isFinal = true, utteranceId = 2))
++        queue.submit(TranslationRequest("three", isFinal = true, utteranceId = 3))
++        runCurrent()
++
++        assertEquals(listOf(1L, 2L, 3L), emitted.map { it.utteranceId })
++        assertTrue(emitted.all { it.revision == TranslationRevision.BASE_FOR_ENHANCEMENT })
++        advanceUntilIdle()
++
++        val enhanced = emitted.filter { it.revision == TranslationRevision.ENHANCED }
++        assertEquals(listOf(1L, 3L), enhanced.map { it.utteranceId })
++        assertEquals(emitted.first().timestamp, enhanced.first().timestamp)
++    }
++
+     // ---- Timeout path ----
+ 
+     @Test

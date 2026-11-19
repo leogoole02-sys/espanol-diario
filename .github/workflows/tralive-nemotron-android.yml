@@ -41,6 +41,7 @@ jobs:
           python3 patch_moonshine_streaming.py upstream
           python3 patch_tralive_nemotron.py upstream
           python3 patch_tralive_nemotron35.py upstream
+          git -C upstream apply "$GITHUB_WORKSPACE/patch_files/tralive-3.3.2.patch"
       - name: Reuse packaged runtime from the matching native build
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,7 +134,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           unzip -tq "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app[.]tralive[.]nemotron[.]es.*3[.]3[.]1-nemotron35-es/) exit 1 }'
+          "$ANDROID_HOME/build-tools/36.1.0/aapt2" dump badging "$apk" | awk '/^package:/ { print; if ($0 !~ /app[.]tralive[.]nemotron[.]es.*33201.*3[.]3[.]2-nemotron35-es/) exit 1 }'
           python3 - "$apk" <<'PY'
           import sys
           from zipfile import ZipFile
@@ -150,14 +151,6 @@ jobs:
       - name: Assemble instrumented test APK
         working-directory: upstream
         run: ./gradlew --no-daemon :app:assembleDebugAndroidTest
-      - name: Publish verified trial APK
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Tralive-Nemotron-trial-apk
-          path: upstream/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
       - name: Get the verified official Spanish streaming model
         run: |
           file=sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11.tar.bz2
@@ -213,3 +206,39 @@ jobs:
           emulator-boot-timeout: 300
           disable-animations: true
           script: bash "$RUNNER_TEMP/tralive-native.sh"
+      - name: Sign with the Tralive 3.3.1 upgrade key
+        id: upgrade-signing
+        env:
+          TRALIVE_UPDATE_KEYSTORE_BASE64: ${{ secrets.TRALIVE_UPDATE_KEYSTORE_BASE64 }}
+          TRALIVE_UPDATE_KEY_ALIAS: ${{ secrets.TRALIVE_UPDATE_KEY_ALIAS }}
+          TRALIVE_UPDATE_STORE_PASSWORD: ${{ secrets.TRALIVE_UPDATE_STORE_PASSWORD }}
+          TRALIVE_UPDATE_KEY_PASSWORD: ${{ secrets.TRALIVE_UPDATE_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$TRALIVE_UPDATE_KEYSTORE_BASE64" ]]; then
+            echo '::notice::Set the previous signing key to produce an in-place upgrade APK.'
+            exit 0
+          fi
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/tralive-key.XXXXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$TRALIVE_UPDATE_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          apk=upstream/app/build/outputs/apk/debug/app-debug.apk
+          output="$RUNNER_TEMP/Tralive-v3.3.2-Update.apk"
+          tools="$ANDROID_HOME/build-tools/36.1.0"
+          "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "${TRALIVE_UPDATE_KEY_ALIAS:-androiddebugkey}" \
+            --ks-pass env:TRALIVE_UPDATE_STORE_PASSWORD --key-pass env:TRALIVE_UPDATE_KEY_PASSWORD --out "$output" "$apk"
+          certificates=$("$tools/apksigner" verify --print-certs "$output")
+          fingerprint=$(awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}' <<< "$certificates")
+          if [[ "$fingerprint" != 0666e91ffc632cda1ef59df9f2d7d8ee2e487a587028f007a284f00efeebdbda ]]; then
+            echo '::error::Signing certificate does not match the distributed Tralive 3.3.1 APK.'
+            exit 1
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Publish the verified in-place upgrade
+        if: steps.upgrade-signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tralive-3.3.2-cover-update
+          path: ${{ runner.temp }}/Tralive-v3.3.2-Update.apk
+          if-no-files-found: error
+          retention-days: 3
