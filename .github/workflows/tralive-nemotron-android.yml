@@ -171,6 +171,12 @@ jobs:
             sudo apt-get install -y ffmpeg
           fi
           ffmpeg -v error -i "$RUNNER_TEMP/nemotron35/test_wavs/es.wav" -ac 1 -ar 16000 -f s16le "$RUNNER_TEMP/spanish.pcm"
+      - name: Make room for the emulator on the temporary runner
+        run: |
+          test "$ANDROID_HOME" = /usr/local/lib/android/sdk
+          sudo rm -rf -- "$ANDROID_HOME/ndk" "$ANDROID_HOME/cmake" /usr/share/dotnet /opt/ghc
+          df -Pm "$HOME"
+          df -Pm "$HOME" | awk 'NR == 2 && $4 < 8500 { exit 1 }'
       - name: Enable KVM for Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -196,6 +202,7 @@ jobs:
           grep -F 'OK (1 test)' spanish-result.txt
           BASH
       - name: Smoke-test native libraries on the installed APK
+        timeout-minutes: 10
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
